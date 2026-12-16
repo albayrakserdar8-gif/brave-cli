@@ -42,7 +42,7 @@ enum CLI {
         ("pdf", "[T] pdf [-o FILE]             the page as a paged PDF → path (a snapshot: images that need a login may be missing)"),
         ("state", "[T] state save|load FILE      the site's cookies and web storage to a file (0600) and back; load reloads"),
         ("drop", "[T] drop R FILE… [--text T]   drop files (or text) onto a drop zone"),
-        ("record", "T record | T record --stop     record what the user does in the tab; --stop prints it as commands"),
+        ("record", "T record | T record --stop [--as playwright]   record what the user does in the tab; --stop prints it as commands (or a Playwright test)"),
         ("network", "[T] network offline|online | slow MS|fast   the page's fetch/XHR fail, or wait MS before they go"),
         ("emulate", "[T] emulate dark|light reduced-motion|motion print|screen | emulate off   fake media features for the tab"),
         ("show", "T show                        make the tab visible"),
@@ -69,7 +69,7 @@ enum CLI {
 
     private static let valued: [String: String] = [
         "-q": "query", "--query": "query", "--ref": "ref", "--sel": "selector", "--max": "max_chars",
-        "--offset": "offset", "--xy": "xy", "--to": "to", "--answer": "answer", "--text": "text", "--timeout": "timeout",
+        "--offset": "offset", "--xy": "xy", "--to": "to", "--answer": "answer", "--as": "as", "--text": "text", "--timeout": "timeout",
         "--region": "region", "--width": "max_width", "-p": "pattern", "--pattern": "pattern",
         "--id": "id", "--limit": "limit", "-o": "out", "--rows": "rows", "--next": "next", "--pages": "pages",
         "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
@@ -85,7 +85,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -414,6 +414,10 @@ enum CLI {
         case "record":
             try noMore()
             if f.contains("stop") { args["stop"] = true }
+            if let v = o["as"] {
+                guard v == "playwright", args["stop"] != nil else { throw bad("--as playwright goes with --stop") }
+                args["as"] = v
+            }
             return ("record", args, nil)
         case "unroute":
             guard pos.count <= 1 else { throw bad("unroute takes one pattern, or none for all") }

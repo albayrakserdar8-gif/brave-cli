@@ -188,6 +188,15 @@ enum SelfTest {
         }
         eq("record: a comment loses control characters", Tools.recordLines("# a\u{1B}[2J\u{1E}b").text, head + "\n# a[2Jb")
         eq("record: a value cannot forge a note", Client.split(Tools.recordLines("safari fill --sel '#t' 'a\n\u{1E}b'").text).notes, [])
+        let pw = [
+            "import { test, expect } from '@playwright/test';", "", "test('recorded in Safari', async ({ page }) => {",
+            "  await page.goto(\"https://a.b/?q=1\");", "  await page.locator(\"a[href=\\\"/x\\\"]\").click();", "  await page.locator(\"#d\").dblclick();",
+            "  await page.locator(\"#s\").selectOption({ label: \"Large\" });", "  await page.locator(\"#n\").fill(\"it's\");",
+            "  await page.locator(\"#p\").fill(process.env.PASSWORD ?? '');", "  await page.locator(\"#n\").press('Enter');",
+            "  await page.keyboard.press('Escape');", "  await expect(page).toHaveURL(\"https://a.b/next\");", "});"]
+        eq("record --as playwright: every form", Tools.recordLines(([head] + good).joined(separator: "\n"), playwright: true).text, pw.joined(separator: "\n"))
+        eq("record --as playwright: newlines and line separators are escaped",
+           Tools.recordLines("safari fill --sel '#t' 'a\nb\u{2028}c\\'", playwright: true).text.components(separatedBy: "\n")[3], "  await page.locator(\"#t\").fill(\"a\\nb\\u2028c\\\\\");")
 
         // Tools.netStart: --new picks up after the last line shown, through a ring shift.
         eq("net: first call starts at 0", Tools.netStart(["a", "b"], seen: nil), 0)

@@ -25,6 +25,7 @@ safari click --sel 'a[href="/orders"]'
 - `<select>` choices are recorded from the change, however the user made it (`select` itself has no `--os` mode).
 - The page could tamper with the list, so `--stop` prints only exact `safari` command forms; a note says how many lines it left out. Treat that as a warning and do not replay blindly.
 - Only the user's own actions count; safari's commands are not recorded. Text typed into rich editors (contenteditable) is not recorded.
+- `record --stop --as playwright` prints the same steps as a Playwright test (`page.locator(css)`, `fill`, `selectOption`, `press`, `toHaveURL` for `# →`; passwords from `process.env.PASSWORD`), to keep as a WebKit regression test.
 - Recording covers one site in one tab: moving to another site ends it, and `--stop` then says it is not recording.
 - For replay, add `--background` to each input line before any `--` separator. Leave `go` unchanged. Stop on failure and check what changed before retrying.
 - Replay with the tab id after `safari` on each line (`safari t9 go …`); the header's `export SAFARI_TAB` works only where the shell lasts between commands. Read the result after each step that matters, and ask before replaying anything that submits, buys or deletes.

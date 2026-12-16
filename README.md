@@ -115,7 +115,7 @@ Just ask the agent:
 | `T state save\|load FILE` | The site's cookies and web storage to a file (mode 0600) and back |
 | `T check R`, `T uncheck R` | Set a checkbox or radio; safe to repeat |
 | `T pdf` | The page as a paged PDF, rendered from a snapshot of its DOM in the background |
-| `T record`, `T record --stop` | Record what you do in a tab, printed as `safari` commands to replay |
+| `T record`, `T record --stop [--as playwright]` | Record what you do in a tab, printed as `safari` commands to replay, or as a Playwright test |
 | `[T] network offline\|online`, `network slow MS\|fast` | The tab's fetch/XHR fail (and `navigator.onLine` is false), or wait MS before they go |
 | `[T] emulate dark\|light reduced-motion print`, `emulate off` | Fake media features for the tab: `@media` rules and `matchMedia` (cross-origin stylesheets keep the real values) |
 | `T logs` | Console and network logs, with response bodies by `--id` |

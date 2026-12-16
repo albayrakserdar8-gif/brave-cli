@@ -60,6 +60,7 @@ parses '"features":{"motion":"reduce","scheme":"dark"}' t5 emulate dark reduced-
 parses '"off":true' t5 emulate off
 parses '"ms":800' t5 network slow 800
 parses '"undo":true' t5 network online
+parses '"as":"playwright"' t5 record --stop --as playwright
 parses '"ax":true,"background":true' t5 click e2 --background --ax
 parses '"text":"--background"' t5 type -- --background
 check "background and os conflict" test "$(code t5 click e2 --os --background)" = 2

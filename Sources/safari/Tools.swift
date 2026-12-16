@@ -222,7 +222,7 @@ final class Tools {
         case "cookies": return [.text(try cookies(a))]
         case "record":
             let v = try page("record", a, ["stop"])
-            return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v).text : v)]
+            return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v, playwright: a["as"] as? String == "playwright").text : v)]
         case "emulate": return [.text(try emulate(a))]
         case "network":
             var r = a
@@ -297,7 +297,9 @@ final class Tools {
     /// `record --stop` as commands the user may paste into a shell. The list comes from the
     /// page's world, which can edit it, so only the exact forms the recorder writes pass, each
     /// value re-quoted here. Parsing stops at the first line that is anything else.
-    static func recordLines(_ raw: String) -> (text: String, dropped: Int) {
+    /// With `playwright`, the same lines as a Playwright test (`record --stop --as playwright`):
+    /// the selectors are the recorder's CSS, so `page.locator` takes them as they are.
+    static func recordLines(_ raw: String, playwright: Bool = false) -> (text: String, dropped: Int) {
         let header = "# replay: export SAFARI_TAB=<tab>; run each line"
         enum Tok: Equatable { case word(String), quoted(String), password }
         let c = Array(raw.unicodeScalars)
@@ -355,7 +357,25 @@ final class Tools {
             }
             return nil
         }
-        var out = [header]
+        // A JS string literal: JSON, with the two line separators JSON leaves raw escaped.
+        func J(_ s: String) -> String {
+            jsonString(s).replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        }
+        /// The Playwright statement for a line `command` accepted.
+        func js(_ t: [Tok]) -> String {
+            var v: [String] = []
+            for x in t.dropFirst() { if case .quoted(let s) = x { v.append(s) } }
+            switch t.first {
+            case .word("go"): return "await page.goto(\(J(v[0])));"
+            case .word("click"): return "await page.locator(\(J(v[0]))).click();"
+            case .word("dblclick"): return "await page.locator(\(J(v[0]))).dblclick();"
+            case .word("select"): return "await page.locator(\(J(v[0]))).selectOption({ label: \(J(v[1])) });"
+            case .word("fill"): return "await page.locator(\(J(v[0]))).fill(" + (t[3] == .password ? "process.env.PASSWORD ?? ''" : J(v[1])) + ");"
+            case .word("key") where t.count == 4: return "await page.locator(\(J(v[0]))).press('Enter');"
+            default: return "await page.keyboard.press('Escape');"
+            }
+        }
+        var out = playwright ? ["import { test, expect } from '@playwright/test';", "", "test('recorded in Safari', async ({ page }) => {"] : [header]
         var bad = false
         while i < c.count {
             if c[i] == "\n" { i += 1; continue }
@@ -365,7 +385,12 @@ final class Tools {
                     if c[i].value >= 0x20, c[i].value != 0x7F { l.append(c[i]) }
                     i += 1
                 }
-                if String(l) != header { out.append(String(l)) }
+                let line = String(l)
+                if line != header {
+                    if !playwright { out.append(line) }
+                    else if line.hasPrefix("# → ") { out.append("  await expect(page).toHaveURL(\(J(String(line.dropFirst(4)))));") }
+                    else { out.append("  // " + line.dropFirst(1).trimmingCharacters(in: .whitespaces)) }
+                }
                 continue
             }
             let start = i
@@ -377,8 +402,9 @@ final class Tools {
                 if let t = token() { toks.append(t) } else { ok = false }
             }
             guard ok, let line = command(toks) else { i = start; bad = true; break }
-            out.append("safari " + line)
+            out.append(playwright ? "  " + js(toks) : "safari " + line)
         }
+        if playwright { out.append("});") }
         var dropped = 0
         if bad { dropped = String(String.UnicodeScalarView(c[i...])).split(separator: "\n").count }
         let note = dropped > 0 ? "\n\u{1E}\(dropped) recorded line\(dropped == 1 ? " was" : "s were") not safari commands and left out" : ""
