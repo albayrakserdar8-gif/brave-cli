@@ -20,6 +20,7 @@
 - `--ref e40` or `--sel "main table"` reads one part. Long header and nav: `read --sel main`.
 - Field values are cut at 60 chars; `read --ref e7` on one field shows its whole value.
 - Infobox facts sit at the top: `text --max 1500` beats `-q` for them.
+- `text` shows at most 60 table rows, ending with `(… N more rows …)`: `--max 0` for all, or `table`.
 - `--max N` sets the cap (read/text/links/table 6000, js 4000; 0 = all); `--offset K` continues; `-o FILE` writes the whole result.
 
 ## Changes

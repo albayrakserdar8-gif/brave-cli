@@ -148,7 +148,7 @@ Measured on one Mac:
 
 | | |
 |---|---|
-| Skill | about 1,760 tokens, loaded only for browser tasks; nine `references/` files (400-850 tokens each) are read only when a task needs them (the MCP version sent about 875 tokens of tool schemas every session, plus its skill) |
+| Skill | about 1,190 tokens, loaded only for browser tasks; twelve `references/` files (300-1,000 tokens each) are read only when a task needs them (the MCP version sent about 875 tokens of tool schemas every session, plus its skill) |
 | Default `read` | about 500 tokens (Wikipedia home), 1,100 (Hacker News) |
 | Call time | `read` 7–60 ms, actions 170–470 ms, `shot` 0.9–2.1 s; about 10 ms more per command, 0.2 s for the first one that starts the daemon |
 | Memory | 9 MB idle, about 34 MB after use |
