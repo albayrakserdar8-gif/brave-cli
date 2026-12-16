@@ -2001,8 +2001,8 @@ final class Tools {
             throw ToolError("--ax could not identify a supported target")
         }
         let text = action == "fill" ? a["text"] as? String : nil
-        var armed = false
-        defer { if armed { _ = try? agentCall(id, ["op": "axEnd", "cancel": true]) } }
+        // Always: a cancel also removes a temporary id given to the control, armed or not.
+        defer { _ = try? agentCall(id, ["op": "axEnd", "cancel": true]) }
         try BackgroundAX.perform(wid: cg(tab.pos.wid), url: tab.url, dom: dom, role: role, text: text) {
             try sync(seen: false)
             guard let now = tabs[id], now.visible, now.xid == xid, now.url == tab.url, now.pos.wid == tab.pos.wid else {
@@ -2015,14 +2015,12 @@ final class Tools {
             guard try agentCall(id, op)["v"] as? Bool == true else {
                 throw ToolError("--ax could not arm the page guards; no action sent")
             }
-            armed = true
         }
         var finish: [String: Any] = ["op": "axEnd"]
         finish["text"] = text
         guard let result = try agentCall(id, finish)["v"] as? String else {
             throw ToolError("--ax could not verify the action; do not repeat automatically")
         }
-        armed = false
         focusFrame[id] = 0
         return result
     }

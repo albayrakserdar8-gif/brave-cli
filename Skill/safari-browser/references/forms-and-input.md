@@ -3,7 +3,7 @@
 ## Input order
 
 1. Use `--background` on every input below. Check `read --diff` or the field value before retrying. Even a blocked popup can follow a successful action.
-2. If ignored, try `click e4 --background --ax` or `fill e5 Ada --background --ax` on a plain button, checkbox or text input with a unique HTML id in the top document. Requires Accessibility and a selected tab in inactive Safari. No multi-fill, `--submit`, `--answer`, `--right` or coordinates. Never switch tabs to enable AX.
+2. If ignored, try `click e4 --background --ax` or `fill e5 Ada --background --ax` on a plain button, checkbox or text input in the top document, on this desktop. Requires Accessibility and a selected tab in inactive Safari. No multi-fill, `--submit`, `--answer`, `--right` or coordinates. Never switch tabs to enable AX.
 3. Use `--os` only as a last resort if the user allows interruption and the verb supports it. Remove both background flags. Safari comes forward. Accessibility is required.
 
 ## Fields

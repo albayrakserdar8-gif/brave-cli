@@ -151,11 +151,15 @@ if [ "${LIVE_AX:-}" = 1 ]; then
   "$tmp/foreground" >"$tmp/focus" & MONITOR=$!
   for _ in $(seq 50); do grep -q watching "$tmp/focus" && break; sleep 0.1; done
   s "$AX" click --background --ax --sel '#press'
-  if [[ $RC == 1 && $ERR == *"no windows accessible on this desktop"* ]]; then
+  if [[ $RC == 1 && ( $ERR == *"another desktop (Space)"* || $ERR == *"no windows Accessibility can reach"* ) ]]; then
     ok "AX refuses input when no window is available on this desktop"
     skip "AX click and fill need Safari on this desktop"
   else
     has "AXPress produces a trusted click" 'pressed true' '(Accessibility)'
+    s "$AX" click --background --ax --sel '.noid'
+    has "AXPress on a button without an id (temporary id)" 'noid true' '(Accessibility)'
+    s "$AX" js 'return document.querySelectorAll("[id^=__smcp_ax]").length'
+    is "…the temporary id is gone" '0'
     s "$AX" click --background --ax --sel '#check'
     has "AXPress on checkbox" '(Accessibility)'
     s "$AX" fill --background --ax --sel '#field' 'merhaba dünya'

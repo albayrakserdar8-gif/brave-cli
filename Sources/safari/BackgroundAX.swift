@@ -17,7 +17,7 @@ enum BackgroundAX {
         for _ in 0..<4 {
             let windows = attr(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
             guard !windows.isEmpty else {
-                throw ToolError("--ax: Safari has no windows accessible on this desktop; no action sent")
+                throw ToolError("--ax: Safari has no windows Accessibility can reach on this desktop; no action sent")
             }
             // A different window can show the same URL. Stay in the window
             // matched by the extension and the window server.
@@ -54,6 +54,10 @@ enum BackgroundAX {
         guard let (bounds, pid) = Capture.window(wid),
               let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == "com.apple.Safari" else {
             throw ToolError("--ax could not identify Safari's window")
+        }
+        // Accessibility lists only windows on the current desktop that are not minimized.
+        guard Capture.onScreen(wid) else {
+            throw ToolError("--ax: the tab's window is on another desktop (Space), minimized or hidden, where Accessibility cannot reach it; move it to this desktop or use --os. No action sent")
         }
         let el = try control(pid, bounds: bounds, url: url, dom: dom, role: role)
         func verify() throws {

@@ -939,12 +939,15 @@ enum PageAgent {
     // unique native control and confirm the trusted event on that same node.
     function ax(a){
       if(a.op==='axEnd'){
-        if(!S.axEnd)throw new Error('AX action could not be verified; do not repeat automatically');
+        if(!S.axEnd){if(a.cancel){axUntag();return true}throw new Error('AX action could not be verified; do not repeat automatically')}
         return S.axEnd(a)}
       if(document.hasFocus())throw new Error('--ax needs a selected tab in an inactive Safari window');
       var t=need(a),el=t.el,fill=a.action==='fill',role='';
+      // Accessibility finds the control by its HTML id. One without an id gets a temporary one for
+      // this action (removed at axEnd, or after 5 s); an id the page set must be unique, never changed.
+      if(a.op==='axInfo'&&!el.id&&!el.hasAttribute('id')){axUntag();el.id='__smcp_ax'+(++S.axN);S.axTmp=el;var me=el;setTimeout(function(){if(S.axTmp===me&&!S.axEnd)axUntag()},5000)}
       if(!el.id||document.querySelectorAll('#'+CSS.escape(el.id)).length!==1||el.getRootNode()!==document||
-         el.matches(':disabled')||!inside(el,deep(t.x,t.y)))throw new Error('--ax needs a visible, enabled control with a unique HTML id');
+         el.matches(':disabled')||!inside(el,deep(t.x,t.y))){if(S.axTmp===el)axUntag();throw new Error('--ax needs a visible, enabled control (its HTML id, if any, unique)')}
       if(fill&&el.tagName==='INPUT'&&el.type==='text'&&!el.readOnly&&!secret(el))role='AXTextField';
       if(!fill&&el.tagName==='BUTTON'&&(!el.form||el.type==='button')&&!el.closest('a[href]'))role='AXButton';
       if(!fill&&el.tagName==='INPUT'&&el.type==='checkbox')role='AXCheckBox';
@@ -956,12 +959,14 @@ enum PageAgent {
         window.addEventListener(kind,observe,true);
         var timer=setTimeout(function(){if(S.axEnd)S.axEnd({cancel:true})},4500);
         S.axEnd=function(q){
-          clearTimeout(timer);S.axEnd=null;window.removeEventListener(kind,observe,true);
+          clearTimeout(timer);S.axEnd=null;window.removeEventListener(kind,observe,true);axUntag();
           var blocked=release();if(q.cancel)return;
           checkGuard(blocked);
           if(fill?el.value!==q.text:!hit)throw new Error('AX action could not be verified; do not repeat automatically');
           return (fill?'filled ':'clicked ')+desc(el)+' (Accessibility)'};return true}
       return {dom:el.id,role:role,node:ref(el)}}
+    S.axN=0;S.axTmp=null;
+    function axUntag(){var e=S.axTmp;S.axTmp=null;if(e&&e.id.indexOf('__smcp_ax')===0)e.removeAttribute('id')}
     function act(a){S.note='';if(a.text!=null&&(a.action==='dialog'||a.action==='click'))a.text=String(a.text).replace(/^answer\s*[:=]?\s*/i,'');var r=a.background?S.background(a):act1(a);return r+S.note}
     function act1(a){var t;S.fx=1;S.f0=null;S.slider=false;
       if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}S.pop='';try{mcall('popTake')}catch(e){}}
