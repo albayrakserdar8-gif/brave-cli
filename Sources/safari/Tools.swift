@@ -21,7 +21,7 @@ func jsonString(_ value: Any) -> String {
 }
 
 final class Tools {
-    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate", "network"]
+    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate", "network", "video"]
 
     /// A tab we know about. `id` is ours and stable; `pos` is where Safari has it now.
     private struct Tab {
@@ -224,6 +224,12 @@ final class Tools {
             let v = try page("record", a, ["stop"])
             return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v, playwright: a["as"] as? String == "playwright").text : v)]
         case "emulate": return [.text(try emulate(a))]
+        case "video":
+            if a["action"] as? String == "stop" { return [.text(try Video.stop())] }
+            let id = try resolve(a)
+            guard let t = tabs[id] else { throw gone(id) }
+            guard t.visible else { throw ToolError("t\(id) is not the visible tab of its window, so its window shows another page; `safari t\(id) show` it (or resize it into a window of its own) first.") }
+            return [.text(try Video.start(wid: cg(t.pos.wid), file: a["file"] as? String ?? "", tab: "t\(id)"))]
         case "network":
             var r = a
             r["pattern"] = "*"

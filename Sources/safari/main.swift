@@ -7,6 +7,11 @@ if argv.count == 2, argv[0] == "--grab" {
     exit(Capture.helperMain(argv[1]))
 }
 
+// `safari --video <json>` is the recording helper `video start` spawns (it runs until SIGINT).
+if argv.count == 2, argv[0] == "--video" {
+    exit(Video.helperMain(argv[1]))
+}
+
 // The daemon keeps tab ids and the extension connection between commands. Requests are
 // handled in order on the main thread, whose run loop must stay free when idle: the first
 // window-server call (capture, Accessibility) registers the process, which then expects it to take

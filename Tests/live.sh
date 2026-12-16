@@ -783,6 +783,16 @@ if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   s "$T" go "$URL/fixture.html" --delay 0
   s "$T" shot -o "$tmp/shot.jpg"
   has "shot -o FILE" "$tmp/shot.jpg"
+  s "$T" show
+  s "$T" video start -o "$tmp/rec.mp4"
+  has "video start" "recording $T → $tmp/rec.mp4"
+  s "$T" scroll 300; sleep 1
+  s "$T" video stop
+  like "video stop names the file" "^$(rx "$tmp/rec.mp4") .* HEVC\)$"
+  if command -v ffprobe >/dev/null; then
+    OUT=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,codec_tag_string,pix_fmt -of csv=p=0 "$tmp/rec.mp4"); RC=$?
+    is "video: HEVC Main, hvc1, 8-bit" 'hevc,Main,hvc1,yuv420p'
+  fi
   holds "shot: the file is a JPEG" test "$(od -An -tx1 -N3 "$tmp/shot.jpg" 2>/dev/null | tr -d ' \n')" = ffd8ff
   NAME=$(ref textbox Name)
   s "$T" fill "$NAME" ''

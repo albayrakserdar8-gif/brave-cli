@@ -118,6 +118,7 @@ Ajana doğrudan söylemen yeterli:
 | `T check R`, `T uncheck R` | Onay kutusunu ya da radyo düğmesini ayarlar; tekrar çalıştırmak güvenlidir |
 | `T pdf` | Sayfayı, DOM'unun anlık kopyasından arka planda üretilen sayfalı bir PDF olarak kaydeder |
 | `T record`, `T record --stop [--as playwright]` | Bir sekmede yaptıklarını kaydeder, tekrar oynatılacak `safari` komutları ya da bir Playwright testi olarak yazar |
+| `[T] video start [-o FILE.mp4]`, `video stop` | Sekmenin penceresini HEVC video olarak kaydeder (pencere bu masaüstünde olmalı) |
 | `[T] network offline\|online`, `network slow MS\|fast` | Sekmenin fetch/XHR istekleri başarısız olur (`navigator.onLine` false), ya da gönderilmeden önce MS bekler |
 | `[T] emulate dark\|light reduced-motion print`, `emulate off` | Sekme için medya özelliklerini taklit eder: `@media` kuralları ve `matchMedia` (cross-origin stylesheet'ler gerçek değerde kalır) |
 | `T logs` | Konsol ve ağ kayıtları; `--id` ile yanıt gövdesi |

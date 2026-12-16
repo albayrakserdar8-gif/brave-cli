@@ -61,6 +61,8 @@ parses '"off":true' t5 emulate off
 parses '"ms":800' t5 network slow 800
 parses '"undo":true' t5 network online
 parses '"as":"playwright"' t5 record --stop --as playwright
+parses '"action":"start"' t5 video start -o /tmp/x.mp4
+parses '"action":"stop"' t5 video stop
 parses '"ax":true,"background":true' t5 click e2 --background --ax
 parses '"text":"--background"' t5 type -- --background
 check "background and os conflict" test "$(code t5 click e2 --os --background)" = 2

@@ -44,6 +44,7 @@ enum CLI {
         ("drop", "[T] drop R FILE… [--text T]   drop files (or text) onto a drop zone"),
         ("record", "T record | T record --stop [--as playwright]   record what the user does in the tab; --stop prints it as commands (or a Playwright test)"),
         ("network", "[T] network offline|online | slow MS|fast   the page's fetch/XHR fail, or wait MS before they go"),
+        ("video", "[T] video start [-o FILE.mp4] | video stop   record the tab's window (HEVC .mp4; it must be on this desktop)"),
         ("emulate", "[T] emulate dark|light reduced-motion|motion print|screen | emulate off   fake media features for the tab"),
         ("show", "T show                        make the tab visible"),
         ("close", "T close | close --agents   (--agents: every agent tab not on screen)"),
@@ -85,7 +86,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -396,6 +397,24 @@ enum CLI {
             default: throw bad("network offline, online, slow MS or fast")
             }
             return ("network", args, nil)
+        case "video":
+            switch pos.first {
+            case "start" where pos.count == 1:
+                args["action"] = "start"
+                let file: String
+                if let o = o["out"] {
+                    file = URL(fileURLWithPath: (o as NSString).expandingTildeInPath).path
+                } else {
+                    let ms = Int(Date().timeIntervalSince1970 * 1000) % 100_000_000
+                    file = FileManager.default.temporaryDirectory.appendingPathComponent("safari-cli/video-\(ms).mp4").path
+                }
+                guard file.lowercased().hasSuffix(".mp4") else { throw bad("video -o needs a .mp4 file") }
+                args["file"] = file
+            case "stop" where pos.count == 1 && o["out"] == nil:
+                args["action"] = "stop"
+            default: throw bad("video start [-o FILE.mp4] or video stop")
+            }
+            return ("video", args, nil)
         case "emulate":
             guard !pos.isEmpty else { throw bad("emulate needs dark, light, reduced-motion, motion, print, screen or off") }
             var f: [String: String] = [:]

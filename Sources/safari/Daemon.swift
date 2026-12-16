@@ -213,6 +213,7 @@ final class Daemon {
         log("daemon \(getpid()) exiting")
         DispatchQueue.main.async {
             self.tools.shutdown(budget: 1.5)
+            Video.stopQuietly()  // a recording ends with the daemon that started it
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
         }
     }
