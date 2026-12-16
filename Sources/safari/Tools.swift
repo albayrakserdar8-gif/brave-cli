@@ -751,7 +751,10 @@ final class Tools {
                 var o = op
                 o["h"] = h
                 if top { o["rt"] = routeTag[id] ?? "" }
-                return "return __smcp.call(\(jsonString(o)))"
+                // Old agents stay in open documents across daemon upgrades. Check before dispatch.
+                let guardMode = op["background"] as? Bool == true
+                    ? "if(!__smcp.background)return JSON.stringify({e:'reload this tab before using --background'})\n" : ""
+                return guardMode + "return __smcp.call(\(jsonString(o)))"
             }
             if top, op["list"] == nil, let held = env["rt"] as? String { routeReport(id, held, env["u0"] as? String) }
             return env
@@ -1837,20 +1840,73 @@ final class Tools {
         return String(out)
     }
 
+    private func backgroundAX(_ id: Int, _ a: [String: Any]) throws -> String {
+        guard a["background"] as? Bool == true, let action = a["action"] as? String,
+              ["click", "fill"].contains(action), a["fields"] == nil, a["submit"] == nil,
+              (a["ref"] as? String)?.hasPrefix("f") != true else {
+            throw ToolError("--ax requires --background and one top-level button, checkbox or text field")
+        }
+        guard Input.trusted(prompt: false) else { throw ToolError("--ax requires Accessibility permission") }
+        try sync()
+        guard let tab = tabs[id], tab.visible, let xid = tab.xid,
+              tabs.values.filter({ $0.visible && $0.url == tab.url }).count == 1 else {
+            throw ToolError("--ax needs one selected tab with this URL; no tabs were switched")
+        }
+        var op = pick(a, ["ref", "selector", "action", "background"])
+        op["op"] = "axInfo"
+        guard let target = try agentCall(id, op)["v"] as? [String: Any],
+              let dom = target["dom"] as? String, let role = target["role"] as? String,
+              let node = target["node"] as? String,
+              action == "fill" ? role == "AXTextField" : ["AXButton", "AXCheckBox"].contains(role) else {
+            throw ToolError("--ax could not identify a supported target")
+        }
+        let text = action == "fill" ? a["text"] as? String : nil
+        var armed = false
+        defer { if armed { _ = try? agentCall(id, ["op": "axEnd", "cancel": true]) } }
+        try BackgroundAX.perform(wid: cg(tab.pos.wid), url: tab.url, dom: dom, role: role, text: text) {
+            try sync(seen: false)
+            guard let now = tabs[id], now.visible, now.xid == xid, now.url == tab.url, now.pos.wid == tab.pos.wid else {
+                throw ToolError("--ax target tab changed; no action sent")
+            }
+            op["op"] = "axStart"
+            op["role"] = role
+            op["dom"] = dom
+            op["node"] = node
+            guard try agentCall(id, op)["v"] as? Bool == true else {
+                throw ToolError("--ax could not arm the page guards; no action sent")
+            }
+            armed = true
+        }
+        var finish: [String: Any] = ["op": "axEnd"]
+        finish["text"] = text
+        guard let result = try agentCall(id, finish)["v"] as? String else {
+            throw ToolError("--ax could not verify the action; do not repeat automatically")
+        }
+        armed = false
+        focusFrame[id] = 0
+        return result
+    }
+
     private func act(_ a: [String: Any]) throws -> String {
         guard let action = a["action"] as? String else { throw ToolError("action required") }
+        let background = a["background"] as? Bool == true
+        if background && a["os"] as? Bool == true { throw ToolError("--background cannot use --os") }
         let id = try resolve(a)
+        if a["ax"] as? Bool == true { return try backgroundAX(id, a) }
         if action == "wait" { return try waitFor(id, a) }
-        if action == "dialog", let r = try nativeDialog(id, a["text"] as? String ?? "accept") { return r }
+        if action == "dialog" {
+            if background, blocked.contains(id) { throw ToolError("--background cannot answer a native dialog") }
+            if !background, let r = try nativeDialog(id, a["text"] as? String ?? "accept") { return r }
+        }
         // Tabs Safari creates from here on may be popups of this action (adoptPopups).
         let mayPop = ["click", "dblclick", "key"].contains(action) || a["submit"] != nil
-        let bornN = mayPop ? safari.born(after: nil)?.n : nil
+        let bornN = mayPop && !background ? safari.born(after: nil)?.n : nil
         let visBefore = tabs[id].flatMap { t in tabs.values.first { $0.pos.wid == t.pos.wid && $0.visible }?.id }
         var result: String
         var env: [String: Any]
         var frame = 0
         if action == "upload" || action == "drop" {
-            var o = pick(a, ["ref", "selector", "x", "y"])
+            var o = pick(a, ["ref", "selector", "x", "y", "background"])
             o["op"] = "act"
             o["action"] = action
             if let t = a["text"] as? String, !t.isEmpty { o["files"] = try files(t) }
@@ -1860,12 +1916,16 @@ final class Tools {
         } else if a["os"] as? Bool == true {
             (result, env) = try osAct(id, action, a)
         } else {
-            var o = pick(a, ["action", "ref", "x", "y", "text", "key", "dy", "fields", "selector", "to", "to_sel", "submit"])
+            var o = pick(a, ["action", "ref", "x", "y", "text", "key", "dy", "fields", "selector", "to", "to_sel", "submit", "background"])
             o["op"] = "act"
             frame = try frameOf(&o, id)
             let targeted = o["ref"] != nil || o["selector"] != nil || o["x"] != nil || o["fields"] != nil
             if targeted { focusFrame[id] = frame }
-            if !targeted, action == "key" || action == "type", let f = focusFrame[id], f != 0,
+            if background, !targeted, action == "key" || action == "type", let f = focusFrame[id], f != 0 {
+                // Do not retry on the top document if the intended frame refused the action.
+                frame = f
+                env = try inFrame(f) { try agentCall(id, o) }
+            } else if !targeted, action == "key" || action == "type", let f = focusFrame[id], f != 0,
                let e = try? inFrame(f, { try agentCall(id, o) }) {
                 frame = f
                 env = e
@@ -1934,7 +1994,7 @@ final class Tools {
             if let f = d["f"] as? String, !f.isEmpty { extra += " · failed: " + f }
             let opens = d["o"] as? [[String: Any]] ?? []
             let blocked = opens.filter { $0["b"] as? Int == 1 }.compactMap { $0["u"] as? String }
-            let pop = adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
+            let pop = background ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
                                   asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore)
             if !pop.isEmpty { extra += pop; changed = true }
             if !blocked.isEmpty {
@@ -2254,11 +2314,13 @@ final class Tools {
 
     private func screenshot(_ a: [String: Any]) throws -> [Content] {
         let id = try resolve(a)
+        let background = a["background"] as? Bool == true
         // Only the visible tab of a window can be captured.
         try sync()
         guard let tab = tabs[id] else { throw gone(id) }
         var back: Tab?
         if !tab.visible {
+            guard !background else { throw ToolError("--background cannot capture an unselected tab without switching tabs") }
             back = tabs.values.first { $0.pos.wid == tab.pos.wid && $0.visible }
             try guardedOp(id) { try safari.select($0, $1) }
             usleep(350_000)
@@ -2273,7 +2335,7 @@ final class Tools {
         var region = g["r"] as? [Double]
         if region == nil, let r = a["region"] as? [NSNumber] { region = r.map(\.doubleValue) }
         let maxWidth = a["max_width"] as? Int ?? 1024
-        if a["full"] as? Bool == true { return try fullShot(id, w, iw: iw, ih: ih, maxWidth: maxWidth) }
+        if a["full"] as? Bool == true { return try fullShot(id, w, iw: iw, ih: ih, maxWidth: maxWidth, background: background) }
 
         // The extension captures the visible tab itself: no Screen Recording permission needed.
         if let jpeg = safari.capture(w) {
@@ -2283,6 +2345,7 @@ final class Tools {
             }
         }
 
+        guard !background else { throw ToolError("--background: Safari could not capture this tab through the extension") }
         let wid = cg(w)
         let (view, bounds) = try Capture.viewport(wid: wid, iw: iw, ih: ih)
         let z = iw > 0 ? Double(view.width) / iw : 1
@@ -2333,7 +2396,7 @@ final class Tools {
 
     /// The whole page: scroll one viewport at a time, capture each, and stack them. Fixed and
     /// sticky elements (headers, cookie bars) are hidden after the first screen so they show once.
-    private func fullShot(_ id: Int, _ w: Int, iw: Double, ih: Double, maxWidth: Int) throws -> [Content] {
+    private func fullShot(_ id: Int, _ w: Int, iw: Double, ih: Double, maxWidth: Int, background: Bool) throws -> [Content] {
         let info = try exec(id, "var d=document.scrollingElement||document.documentElement;[scrollX,scrollY,d.scrollHeight].join(',')").split(separator: ",").compactMap { Double($0) }
         guard info.count == 3, iw > 0, ih > 0 else { throw ToolError("Could not measure the page.") }
         let (x0, y0) = (info[0], info[1])
@@ -2348,6 +2411,7 @@ final class Tools {
         func grab() throws -> CGImage {
             var data = safari.capture(w)
             if data == nil {
+                guard !background else { throw ToolError("--background: Safari could not capture this tab through the extension") }
                 let wid = cg(w)
                 if !Capture.onScreen(wid) {
                     try guardedOp(id) { try safari.raise($0, $1) }

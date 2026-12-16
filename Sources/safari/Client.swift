@@ -6,6 +6,20 @@ enum Client {
     struct Failure: Error {
         let msg: String
         var kind = "error"
+        var tab: String?
+
+        func report(tab fallback: String?) -> Int32 {
+            Out.fail(msg.hasPrefix("safari") ? msg : "safari: " + msg, kind: kind, tab: tab ?? fallback)
+        }
+    }
+
+    /// Composite commands must preserve the original daemon error and resolved tab.
+    static func checkedText(_ reply: [String: Any]) throws -> (data: String, notes: [String]) {
+        let result = split(reply["text"] as? String ?? "")
+        guard reply["ok"] as? Bool == true else {
+            throw Failure(msg: result.data, kind: reply["kind"] as? String ?? "error", tab: reply["tab"] as? String)
+        }
+        return result
     }
 
     static func run(_ tool: String, _ args: [String: Any], out: String? = nil) -> Int32 {
@@ -157,6 +171,13 @@ enum Client {
         guard r["ok"] as? Bool == true else { return Out.fail(split(text).data, kind: r["kind"] as? String ?? "error", tab: tab) }
         let (data, notes) = split(text)
         text = data
+        // A tab can still carry an older agent that sliced its JSON mid-row.
+        if rows && Out.json {
+            guard let list = try? JSONDecoder().decode([[String: String]].self, from: Data(text.utf8)) else {
+                return Out.fail("safari: invalid table JSON; reload the tab and retry", tab: tab)
+            }
+            if out == nil { Out.fields["rows"] = list }
+        }
         // `-o FILE` for text results: the whole result into the file, one line here.
         if images.isEmpty, let out {
             let path = (out as NSString).expandingTildeInPath
@@ -171,8 +192,7 @@ enum Client {
             return 0
         }
         if Out.json {
-            // table: the rows themselves, not their text.
-            if rows, let list = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any] { Out.fields["rows"] = list } else { Out.fields["text"] = text }
+            if !rows { Out.fields["text"] = text }
             notes.forEach(Out.note)
             return 0
         }

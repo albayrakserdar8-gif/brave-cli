@@ -81,7 +81,7 @@ Safari does not let extensions into `file://` pages, so safari refuses them; ser
 |---|---|---|
 | Safari extension, on every website | Everything | Required |
 | Screen Recording | `shot` of a tab that is not on screen | Only then |
-| Accessibility | `--os`, native dialogs, opening a private window | Optional |
+| Accessibility | `--os`, `--background --ax`, native dialogs, opening a private window | Optional |
 
 These go to the app that runs the agent (your terminal). Automation and "Allow JavaScript from Apple Events" are no longer used.
 
@@ -123,12 +123,16 @@ Results go to stdout; errors to stderr with exit status 1 (2 for wrong usage). L
 
 `--json` works with every verb: one JSON object on stdout and nothing on stderr, with the same exit status. It holds `ok`, the tab id, its `url` (`title` mainly after a call that loaded a page, `nav` when one did), the `text` and the `notes`; on failure `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `usage` or `error`) and `error`. `table` and `crawl` put their rows in `rows`. This changed in November 2026: `table --json` and `crawl --json` used to print a bare array, so `jq '.[]'` becomes `jq '.rows[]'` (with `-o FILE` the file still holds the array).
 
+Duplicate column names get suffixes like `Price_2`. With `table --json`, a positive `--max` must be at least 2 and keeps only complete rows. If none fit, the array is empty and a note gives the omitted count. Character offsets work only for TSV. `crawl` aligns TSV columns by name and stops if the set of columns changes. Use `--json` for varying columns. `crawl -o FILE` replaces the file atomically on success. If extraction fails, any partial rows go to stdout and the file stays untouched.
+
 How it behaves:
 
 - **Refs.** `read` gives each element a ref like `e12`, which the actions use. Refs last for the current page only.
 - **Tabs.** Tabs get stable ids like `t3`. Before every action Safari checks it is still the expected tab, so safari never acts on the wrong one. Commands without a tab id use the last tab used; new tabs open in the background. `open --private` opens a private window (later private tabs join it); `tabs` marks such tabs `(private)`. Tabs opened with `open`, and tabs their clicks open (`→ opened t6`), are marked `(agent)`; if no command uses one for 30 minutes, the daemon closes it, unless it is the visible tab in one of your windows or was brought forward with `show`. `SAFARI_TAB=t3` in the environment makes t3 the tab for commands that name none.
 - **Rich text.** `select R "words"` selects text in a field or editor; `key cmd+b R` (or `cmd+i`, `cmd+u`) then formats it, also in editors inside frames that cannot take focus.
 - **Results.** Actions wait for page loads and report `→ title | url` when the page changes. They also report new text, failed requests (4xx/5xx) and other fields that changed.
+- **Background input.** Add `--background` to an input command, for example `safari t5 fill --sel '#name' Ada --background`. The CLI never selects a tab, raises Safari or sends system events in this mode. It guards synchronous popup, window focus and print requests. A page policy that prevents installing the guards stops the action. Page handlers can still have side effects, including delayed actions outside the guard. A blocked request can follow a successful edit, so check before retrying. `shot --background` uses only extension capture on an already selected tab. `--os` and `--background` are mutually exclusive.
+- **Accessibility.** `safari t5 click --sel '#save' --background --ax` or `safari t5 fill --sel '#name' Ada --background --ax` explicitly requests native accessibility input. Safari must be inactive, the tab selected in its window, and its URL unique among selected tabs. The control needs a unique HTML id in the top document. Supported controls are ordinary non-submit buttons, checkboxes and plain text inputs. No prompt, tab switch or fallback to another input method occurs if the target is unavailable. Other Spaces can hide windows from Accessibility. Use plain `--background` on unselected tabs.
 - **Input.** By default clicks and typing are in-page events: Safari stays in the background and you keep your cursor. `--os` sends real mouse/keyboard events for sites that ignore in-page events; it briefly brings Safari to the front.
 - **Dialogs.** `alert` is accepted, `confirm`/`prompt` are dismissed unless `dialog` or `click --answer` sets an answer first. Each one is reported in the result. Only tabs safari works in are affected; your own browsing keeps normal dialogs.
 - **Screenshots.** If Safari is on another Space or full screen, it is brought forward for about a second, then the previous app comes back.
@@ -205,7 +209,7 @@ This was tested on one Mac (macOS 27), not across a wide range of sites.
 - `--os` keys follow the keyboard layout (character keys are looked up on the current layout), so `cmd+i` works on Turkish Q as well as on AZERTY; `key A` types an upper-case A.
 - On sites with strict CSP (GitHub, Gmail), the extension runs `js` in an isolated context: it sees the DOM but not the page's JavaScript variables.
 - `--os` clicks assume all browser chrome is above the page. With a toolbar or panel below it, a click can land off target.
-- `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture. Real input cannot go to Safari in the background: macOS delivers posted events only to a window on screen (tried in December 2026).
+- `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture. Use `--background --ax` for supported controls in an inactive window. This targets an accessibility element directly.
 - A `window.open` from an in-page click is blocked by Safari's popup blocker; the result says so. `target=_blank` links are opened by safari itself, in the background.
 - Console capture in agent tabs starts as each page commits, so inline output of a fast page can come before it.
 - Dialogs during the first load of a site safari has not touched yet are Safari's own and block calls for 20 s. `dialog` answers them via Accessibility, but only after a call has timed out on that tab, so one on a visible tab can cost one 20 s wait first.
@@ -224,13 +228,14 @@ This was tested on one Mac (macOS 27), not across a wide range of sites.
 - `main.js` (console and network hooks, dialog overrides, the recorder, route copies) runs on every page you visit, not only pages safari works in. What it keeps is bounded (previews, 4000-char bodies), and dialogs and routes act only in tabs safari has touched.
 - A plain route's page copy outlives a daemon that crashed or was killed: until its lease ends (at most 37 min) or the next safari call to the tab, fetch/XHR that a mock matches still carry its `__smcp_m=…` marker, and with the redirect rule gone they reach the real site with it.
 - `text` mode trims link text and data-table cells (200 chars, 60 rows); complex tables may lose layout. Tables used for page layout are read as text.
-- Reading response bodies of every request, and real (trusted) input without `--os`, would need Safari's Web Inspector protocol, which only Apple-signed apps may use with your own Safari. Apple's `safaridriver --mcp` offers it in a separate, clean session without your tabs or cookies.
+- Reading response bodies of every request would need Safari's Web Inspector protocol, which only Apple-signed apps may use with your own Safari. Apple's `safaridriver --mcp` offers it in a separate, clean session without your tabs or cookies.
 
 ## Development
 
 ```bash
 make test                                                   # build, page-script syntax, selftest, CLI and daemon test
 make test-live                                              # live checks in the real Safari (extension on; its own background tabs)
+LIVE_AX=1 make test-live                                    # Accessibility and focus checks, start on Safari’s desktop with no Safari window open
 (cd Tests && python3 -m http.server 8765 --bind 127.0.0.1)  # serve test pages
 ```
 

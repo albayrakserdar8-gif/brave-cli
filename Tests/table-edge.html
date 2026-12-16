@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Table edge cases</title>
+<table></table>
+<script>
+const mode = location.search.slice(1);
+const table = document.querySelector('table');
+function row(tag, cells) {
+  const tr = table.insertRow();
+  for (const value of cells) {
+    const cell = document.createElement(tag);
+    cell.textContent = value;
+    tr.append(cell);
+  }
+  return tr;
+}
+function next(query) {
+  const link = document.createElement('a');
+  link.href = '?' + query;
+  link.rel = 'next';
+  link.textContent = 'Next';
+  document.body.append(link);
+}
+if (mode === 'duplicate') {
+  row('th', ['Price', 'Price', 'id', 'link', '__proto__']);
+  const tr = row('td', ['10', '20', 'original', 'label', 'value']);
+  tr.dataset.id = '42';
+  tr.cells[3].innerHTML = '<a href="item">label</a>';
+} else if (mode === 'first' || mode === 'repeat') {
+  row('th', ['Product', 'Price']);
+  row('td', ['Apple', '15']);
+  next(mode === 'first' ? 'second' : 'reversed');
+} else if (mode === 'second' || mode === 'reversed') {
+  row('th', ['Price', 'Product']);
+  row('td', mode === 'second' ? ['20', 'Pear'] : ['15', 'Apple']);
+} else if (mode === 'cap') {
+  row('th', ['A']);
+  row('td', ['1']);
+  row('td', ['2']);
+}
+</script>

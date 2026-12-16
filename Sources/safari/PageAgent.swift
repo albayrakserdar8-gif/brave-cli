@@ -562,12 +562,24 @@ enum PageAgent {
       // Columns empty in every row (images, checkboxes) are left out.
       var keep=[];for(var i=0;i<w;i++)if(rows.some(function(r){return r.c[i]}))keep.push(i);
       var names=keep.map(function(i,j){return head[i]||'c'+(j+1)}),hasId=rows.some(function(r){return r.id}),hasL=rows.some(function(r){return r.l});
+      // Reserve metadata keys before naming source columns. Use the same names in TSV and JSON.
+      var used=new Set(),suffix=new Map();if(hasL)used.add('link');if(hasId)used.add('id');
+      names=names.map(function(base){var name=base,i=suffix.get(base)||2;
+        while(used.has(name))name=base+'_'+i++;suffix.set(base,i);used.add(name);return name});
       if(hasL)names.push('link');if(hasId)names.push('id');
       var out=rows.map(function(r){var v=keep.map(function(i){return r.c[i]});if(hasL)v.push(r.l);if(hasId)v.push(r.id);return v});
-      var body;
-      if(a.json)body=JSON.stringify(out.map(function(v){var o={};names.forEach(function(n,i){o[n]=v[i]});return o}));
-      else body=[names].concat(out).map(function(v){return v.map(function(c){return String(c).replace(/[\t\r\n]+/g,' ')}).join('\t')}).join('\n');
-      return chunk(body,a)+'\n\x1e'+rows.length+' rows from '+nox(src).replace(/\s+/g,' ')}
+      var note='\n\x1e'+rows.length+' rows from '+nox(src).replace(/\s+/g,' ');
+      if(a.json){
+        // Count array delimiters and commas in the cap. Never slice a JSON value.
+        var parts=[],size=2;
+        for(var j=0;j<out.length;j++){
+          var o=Object.create(null);names.forEach(function(n,i){o[n]=out[j][i]});
+          var part=JSON.stringify(o);size+=part.length+(j?1:0);
+          if(a.max_chars>0&&size>a.max_chars){note+='\n\x1e'+(out.length-j)+(out.length-j===1?' row':' rows')+' omitted (--max 0 for all)';break}
+          parts.push(part)}
+        return '['+parts.join(',')+']'+note}
+      var body=[names].concat(out).map(function(v){return v.map(function(c){return String(c).replace(/[\t\r\n]+/g,' ')}).join('\t')}).join('\n');
+      return chunk(body,a)+note}
 
     var VM=60;
     function read(a){
@@ -823,7 +835,83 @@ enum PageAgent {
     // for the daemon, since Safari blocks such a load from a dispatched click.
     function popOf(el){var a=el&&el.closest&&el.closest('a[href],area[href]');if(!a)return'';var t=(a.getAttribute('target')||'').toLowerCase();
       if(!t||t==='_self'||t==='_top'||t==='_parent'||/^(javascript|mailto|tel):/i.test(a.href))return'';return a.href}
-    function act(a){S.note='';if(a.text!=null&&(a.action==='dialog'||a.action==='click'))a.text=String(a.text).replace(/^answer\s*[:=]?\s*/i,'');var r=act1(a);return r+S.note}
+    // The page's window and the extension's isolated window are distinct. Install
+    // these guards in the page world. A watchdog releases them if the daemon exits.
+    function guardWindow(token){
+      var originals=[],timer;
+      function emit(s){document.dispatchEvent(new Event(token+s))}
+      function deny(){emit('blocked');return null}
+      function restore(){
+        clearTimeout(timer);document.removeEventListener(token+'end',restore);
+        for(var pair of originals)if(window[pair[0]]===deny)window[pair[0]]=pair[1]}
+      try{
+        for(var k of ['open','focus','print']){
+          originals.push([k,window[k]]);window[k]=deny;
+          if(window[k]!==deny){restore();return}}
+        document.addEventListener(token+'end',restore);timer=setTimeout(restore,5000);emit('ready')
+      }catch(e){restore()}}
+    function backgroundGuard(){
+      var token='__smcp_bg_'+crypto.getRandomValues(new Uint32Array(4)).join('_'),armed=false,blocked=false,timer;
+      function ready(){armed=true}
+      function denied(){blocked=true}
+      function guard(e){
+        var el=e.composedPath()[0],f=e.type==='submit'?el:null;
+        var link=!f&&el.closest&&el.closest('a[href],area[href]');
+        if(!f&&!link){
+          if(el.closest&&el.closest('input[type=file],input[type=color]')){denied();e.preventDefault()}
+          return}
+        var button=e.submitter,base=document.querySelector('base[target]');
+        var t=(button&&button.getAttribute('formtarget'))||(f||link).getAttribute('target')||(base&&base.target)||'_self';
+        var url=link?link.href:(button&&button.hasAttribute('formaction')?button.formAction:f.action);
+        if(!/^_(self|parent|top)$/i.test(t)||!/^https?:/i.test(url)||link&&link.hasAttribute('download')){
+          denied();e.preventDefault()}}
+      function release(){
+        clearTimeout(timer);document.dispatchEvent(new Event(token+'end'));
+        document.removeEventListener(token+'blocked',denied);
+        window.removeEventListener('click',guard,true);window.removeEventListener('submit',guard,true);
+        return blocked}
+      document.addEventListener(token+'ready',ready);
+      // M.run starts synchronously. Pass only the random token, never command data.
+      try{S.mrun(token,'delete window.__smcpM.slots["'+token+'"];('+guardWindow.toString()+')("'+token+'")')}
+      finally{document.removeEventListener(token+'ready',ready)}
+      if(!armed)throw new Error('--background could not install page guards (page policy or missing extension); no action sent');
+      document.addEventListener(token+'blocked',denied);
+      window.addEventListener('click',guard,true);window.addEventListener('submit',guard,true);
+      timer=setTimeout(release,5000);return release}
+    function checkGuard(blocked){
+      if(blocked)throw new Error('--background blocked a popup, focus request or native action; page handlers may have run')}
+    S.background=function(a){
+      var release=backgroundGuard(),result;
+      try{result=act1(a)}finally{checkGuard(release())}
+      return result};
+    // AXDOMIdentifier is meaningful only within one top-level document. Match a
+    // unique native control and confirm the trusted event on that same node.
+    function ax(a){
+      if(a.op==='axEnd'){
+        if(!S.axEnd)throw new Error('AX action could not be verified; do not repeat automatically');
+        return S.axEnd(a)}
+      if(document.hasFocus())throw new Error('--ax needs a selected tab in an inactive Safari window');
+      var t=need(a),el=t.el,fill=a.action==='fill',role='';
+      if(!el.id||document.querySelectorAll('#'+CSS.escape(el.id)).length!==1||el.getRootNode()!==document||
+         el.matches(':disabled')||!inside(el,deep(t.x,t.y)))throw new Error('--ax needs a visible, enabled control with a unique HTML id');
+      if(fill&&el.tagName==='INPUT'&&el.type==='text'&&!el.readOnly&&!secret(el))role='AXTextField';
+      if(!fill&&el.tagName==='BUTTON'&&(!el.form||el.type==='button')&&!el.closest('a[href]'))role='AXButton';
+      if(!fill&&el.tagName==='INPUT'&&el.type==='checkbox')role='AXCheckBox';
+      if(!role)throw new Error('--ax supports plain buttons, checkboxes and plain text fields');
+      if(a.op==='axStart'){
+        if(S.axEnd||el.id!==a.dom||role!==a.role||ref(el)!==a.node)throw new Error('AX target changed or busy');
+        var release=backgroundGuard(),hit=false,kind=fill?'input':'click';
+        function observe(e){if(e.isTrusted&&e.composedPath().includes(el))hit=true}
+        window.addEventListener(kind,observe,true);
+        var timer=setTimeout(function(){if(S.axEnd)S.axEnd({cancel:true})},4500);
+        S.axEnd=function(q){
+          clearTimeout(timer);S.axEnd=null;window.removeEventListener(kind,observe,true);
+          var blocked=release();if(q.cancel)return;
+          checkGuard(blocked);
+          if(fill?el.value!==q.text:!hit)throw new Error('AX action could not be verified; do not repeat automatically');
+          return (fill?'filled ':'clicked ')+desc(el)+' (Accessibility)'};return true}
+      return {dom:el.id,role:role,node:ref(el)}}
+    function act(a){S.note='';if(a.text!=null&&(a.action==='dialog'||a.action==='click'))a.text=String(a.text).replace(/^answer\s*[:=]?\s*/i,'');var r=a.background?S.background(a):act1(a);return r+S.note}
     function act1(a){var t;S.fx=1;S.f0=null;S.slider=false;
       if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}S.pop='';try{mcall('popTake')}catch(e){}}
       if(/^(click|dblclick|rclick|drag|key|hover|fill|check|select|type)$/.test(a.action)){fsnap(a);S.q0=null;try{S.q0=mcall('nn0')}catch(e){}}
@@ -927,7 +1015,7 @@ enum PageAgent {
       // u0: the address before the call, so a history.pushState route change counts as a change.
       // rt: the route copy the daemon stands behind for this tab; main.js drops any other before the op runs.
       var u0=location.href,rt;if(typeof a.rt==='string')try{rt=mcall('rchk',[a.rt])}catch(e){}
-      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
+      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):/^ax(Info|Start|End)$/.test(a.op)?ax(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
       catch(e){return JSON.stringify({e:String(e&&e.message||e)})}};
     })()
     """#

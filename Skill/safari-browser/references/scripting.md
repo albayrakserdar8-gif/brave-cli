@@ -18,13 +18,14 @@ Some harnesses run shell commands from a script (a JavaScript REPL, say) rather 
 |---|---|
 | `gone` | the tab id is no longer valid: `safari tabs` |
 | `timeout` | `wait` or `js` ran out of time |
-| `check` | a bot check that stayed: show it to the user |
+| `check` | ask the user to solve the check, show only on request |
 | `blocked` | the site blocked the browser, or its loads are held: stop and tell the user |
 | `offline` | the extension is not connected |
-| `noanswer` | Safari did not answer, most likely a native dialog: `dialog accept` or `dismiss` |
+| `noanswer` | a native dialog may be open. Pause and tell the user |
 | `usage` | wrong arguments (exit 2) |
 | `error` | anything else: read `error` |
 
+- Add `--background` per input or screenshot call. Never use an automatic `|| ... --os` fallback. Check the page before repeating an action, even on failure. Keep foreground input out of unattended scripts.
 - **The daemon handles one call at a time,** for every agent, in order. Parallel calls (`Promise.all`) save time only where the client waits by itself: pacing between page loads, `pdf`, `crawl`, `downloads --wait`. Never run calls without a tab id in parallel.
 - **Fetch once, filter in code:** `--max 0` (or `-o FILE` for very large pages), then filter in the script, rather than paging with `--offset`.
 - Long crawls take minutes: give the command a long enough timeout, or run it in the background with `-o FILE`.

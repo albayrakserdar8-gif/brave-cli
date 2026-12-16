@@ -41,15 +41,15 @@ Use it to carry a login into a private window, or to back up before a test. `loa
 safari t5 pdf -o page.pdf    # prints the path and page count
 ```
 
-A snapshot of the page as it is now (form values and canvases included), laid out again for paper with the site's print styles; Safari stays in the background. Images that need the user's login and content drawn by scripts after load may be missing; use `shot --full` for an exact picture.
+A snapshot of the page as it is now (form values and canvases included), laid out again for paper with the site's print styles; Safari stays in the background. Images that need the user's login and content drawn by scripts after load may be missing; use `shot --full --background` for an exact picture.
 
 ## `drop`: drag files in from outside the page
 
 For drop zones without a file input. Find the zone by its text (`read -q drop`), then:
 
 ```bash
-safari t5 drop e7 report.pdf photo.png    # ≤ 10 MB total
-safari t5 drop --sel '.dropzone' --text 'plain text'
+safari t5 drop --background e7 report.pdf photo.png    # ≤ 10 MB total
+safari t5 drop --background --sel '.dropzone' --text 'plain text'
 ```
 
 `(no drop handler took it: wrong element?)`: drop on the zone's inner element, or check with `text -q`.
@@ -57,7 +57,7 @@ safari t5 drop --sel '.dropzone' --text 'plain text'
 ## `shot --full`: the whole page
 
 ```bash
-safari t5 shot --full -o page.jpg
+safari t5 shot --full --background -o page.jpg
 ```
 
-Scrolls one screen at a time and stacks the captures, 12 screens at most (about 10,000 px of a page in a normal window; a cut result says `top N of M px`). For a long article, `pdf` or `text` is the better whole-page copy. Fixed bars appear once. About 0.5 s per screen. Pages that scroll an inner box show only their first screen. Another width: open a separate window and `resize` it first (see `selectors.md`).
+Requires an already selected tab. If capture fails, keep Safari in the background and use `pdf` or `text`. Scrolls one screen at a time and stacks the captures, 12 screens at most (about 10,000 px of a page in a normal window; a cut result says `top N of M px`). For a long article, `pdf` or `text` is the better whole-page copy. Fixed bars appear once. About 0.5 s per screen. Pages that scroll an inner box show only their first screen. Another width: open a separate window and `resize` it first (see `selectors.md`).

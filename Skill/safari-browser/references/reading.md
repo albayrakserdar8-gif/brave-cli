@@ -35,8 +35,8 @@
 
 ## Screenshots
 
-`shot` writes a JPEG to the temp folder (`-o file.jpg` to choose) and prints its path; open that file to see it. `shot e12`, `shot --sel canvas` or `--region x,y,w,h` (viewport px) crops. Canvas and image content exist only here. If Safari is on another Space it comes forward for about a second. Whole page: `shot --full` (see `storage-and-files.md`).
+`shot --background` writes a JPEG and prints its path. Choose a file with `-o file.jpg`. Crop with a ref, `--sel canvas` or `--region x,y,w,h` (viewport px). For a full page use `shot --full --background`. Capture needs the selected tab of a window. If unavailable, prefer `read`, `text` or `pdf`. Dropping the flag can select a tab or raise Safari, so do that only if the user allows it.
 
 ## Recipe: find something on a site
 
-`open URL` → `read -q search` → `fill eN "query" && key Enter eN` → `text -q "<what you need>"` (or `table` for result lists).
+`open URL` → `read -q search` → `fill eN "query" --background && key Enter eN --background` → `text -q "<what you need>"` (or `table` for result lists).

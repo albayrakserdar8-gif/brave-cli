@@ -52,14 +52,13 @@ enum Pdf {
         let snap: [String: Any]
         do {
             let r = try Client.send("js", a)
-            let data = Client.split(r["text"] as? String ?? "").data
-            guard r["ok"] as? Bool == true else { return fail(data.hasPrefix("safari") ? data : "safari: " + data) }
+            let data = try Client.checkedText(r).data
             guard let s = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [String: Any] else {
                 return fail("safari: could not read the page")
             }
             snap = s
         } catch let f as Client.Failure {
-            return fail(f.msg)
+            return f.report(tab: args["tab"] as? String)
         } catch {
             return fail("safari: \(error)")
         }

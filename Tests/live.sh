@@ -3,7 +3,8 @@
 # the Safari CLI Bridge extension, against the pages in Tests/ served on a free 127.0.0.1 port.
 # It opens background tabs and closes exactly those on exit; it never touches other tabs.
 # Exit 77 (skip) when the extension is not connected. LIVE_INTRUSIVE=1 adds shot and --os input,
-# which bring Safari forward. Run from the project root: Tests/live.sh [BIN]
+# which bring Safari forward. LIVE_AX=1 adds inactive-window Accessibility tests
+# (start without an open Safari window, from the same Space). Run from the project root: Tests/live.sh [BIN]
 BIN="$(cd "$(dirname "${1:-.build/release/safari}")" && pwd)/$(basename "${1:-.build/release/safari}")"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # The real daemon and config: a separate daemon would fight it for the extension connection.
@@ -11,9 +12,10 @@ unset SAFARI_CLI_HOME SAFARI_TAB
 base=${TMPDIR:-/tmp}
 tmp=$(mktemp -d "${base%/}/safari-live.XXXXXX")
 fail=0 nok=0 nfail=0 nskip=0
-TABS=() SERVER="" RATE_RESET="" COOKIE="" T=""
+TABS=() SERVER="" MONITOR="" RATE_RESET="" COOKIE="" T=""
 
 cleanup() {
+  [ -n "$MONITOR" ] && kill "$MONITOR" 2>/dev/null
   [ -n "$COOKIE" ] && [ -n "$T" ] && "$BIN" "$T" cookies --delete "$COOKIE" >/dev/null 2>&1
   local t
   for t in "${TABS[@]}"; do "$BIN" "$t" close >/dev/null 2>&1; done
@@ -108,6 +110,11 @@ s rate 127.0.0.1
 if [[ $OUT == *"not paced"* || $OUT == *"temporary"* ]]; then RATE_RESET=1; "$BIN" rate 127.0.0.1 off >/dev/null 2>&1; fi
 
 # --- tabs: open, list, close, gone
+# With no normal window the first tab is necessarily visible. Give the background
+# tab check a window even when Safari started without one.
+s open "$URL/background.html?initial" --id-only --delay 0
+if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then TABS+=("$OUT")
+else bad "open the initial fixture tab" "$(got)"; exit 1; fi
 s open "$URL/fixture.html" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then T=$OUT; TABS+=("$T"); ok "open --id-only prints the new tab's id"
 else bad "open --id-only prints the new tab's id" "$(got)"; exit 1; fi
@@ -125,10 +132,77 @@ if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   errs "a closed tab is gone" 1 "Tab $B is gone"
   s "$B" read --json
   json "--json: a closed tab is kind gone, exit 1" 'rc==1 and d["ok"] is False and d["kind"]=="gone" and d["tab"]==a[0]' "$B"
+  s "$B" state save "$tmp/gone.json" --json
+  json "state save preserves the closed tab and kind" 'rc==1 and d["kind"]=="gone" and d["tab"]==a[0]' "$B"
+  s "$B" pdf -o "$tmp/gone.pdf" --json
+  json "pdf preserves the closed tab and kind" 'rc==1 and d["kind"]=="gone" and d["tab"]==a[0]' "$B"
   s tabs
   like "tabs no longer lists it" "!^$B[ *]" "^$T "
 else
   bad "open a second tab" "$(got)"
+fi
+
+# Optional AX tests need Accessibility and an inactive window on the same desktop.
+# The initial fixture must already be selected. Never select it for this test.
+if [ "${LIVE_AX:-}" = 1 ]; then
+  AX=${TABS[0]}
+  swiftc "$DIR/foreground.swift" -o "$tmp/foreground" || exit 1
+  "$tmp/foreground" >"$tmp/focus" & MONITOR=$!
+  for _ in $(seq 50); do grep -q watching "$tmp/focus" && break; sleep 0.1; done
+  s "$AX" click --background --ax --sel '#press'
+  if [[ $RC == 1 && $ERR == *"no windows accessible on this desktop"* ]]; then
+    ok "AX refuses input when no window is available on this desktop"
+    skip "AX click and fill need Safari on this desktop"
+  else
+    has "AXPress produces a trusted click" 'pressed true' '(Accessibility)'
+    s "$AX" click --background --ax --sel '#check'
+    has "AXPress on checkbox" '(Accessibility)'
+    s "$AX" fill --background --ax --sel '#field' 'merhaba dünya'
+    has "AXValue on text input" '(Accessibility)'
+    s "$AX" js 'return [document.querySelector("#check").checked,document.querySelector("#field").value]'
+    is "AX readback of checkbox and field" '[true,"merhaba dünya"]'
+    s "$AX" click --background --ax --sel '#popup'
+    errs "AX popup suppressed" 1 '--background blocked'
+    s "$AX" click --background --ax --sel '#focus'
+    errs "AX window focus suppressed" 1 '--background blocked'
+  fi
+  s "$AX" shot --background -o "$tmp/background.jpg"
+  has "extension screenshot without raising Safari" "$tmp/background.jpg"
+  s "$AX" shot --full --background -o "$tmp/background-full.jpg"
+  has "full screenshot without raising Safari" "$tmp/background-full.jpg"
+fi
+
+# --background never selects the fixture or asks Safari to open a popup.
+s open "$URL/background.html" --id-only --delay 0
+if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
+  BG=$OUT; TABS+=("$BG")
+  s "$BG" fill --sel '#field' abc --background
+  has "background fill" 'filled'
+  s "$BG" type def --submit --background
+  has "background type and submit" 'submitted abcdef'
+  s "$BG" click --sel '#press' --background
+  has "background click uses DOM input" 'pressed false'
+  s "$BG" check --sel '#check' --background
+  has "background checkbox" 'checked'
+  for target in blank popup focus newform; do
+    s "$BG" click --sel "#$target" --background
+    errs "background blocks $target" 1 '--background blocked'
+  done
+  s "$BG" js 'return originals.every((v,i)=>v===[window.open,window.focus,window.print][i])'
+  is "page functions restored after background action" true
+  s "$BG" shot --background -o "$tmp/hidden.jpg"
+  errs "background screenshot refuses tab switch" 1 'unselected tab'
+  s "$BG" click --background --ax --sel '#press'
+  errs "background AX never selects a hidden tab" 1 '--ax'
+  s tabs
+  like "background leaves fixture unselected and creates no popup" "^$BG \\(agent\\) " "!$(rx "$URL/frame.html#bg")" "!$(rx "$URL/frame.html#win")"
+  s "$BG" close; [ "$RC" = 0 ] && forget "$BG"
+else bad "open background fixture" "$(got)"; fi
+
+if [ -n "$MONITOR" ]; then
+  sleep 0.2
+  holds "no Safari activation during background input or capture" bash -c 'kill -0 "$1" && [ "$(cat "$2")" = watching ]' _ "$MONITOR" "$tmp/focus"
+  kill "$MONITOR" 2>/dev/null; wait "$MONITOR" 2>/dev/null; MONITOR=""
 fi
 
 # --- reading the fixture
@@ -473,6 +547,26 @@ s "$T" go "$URL/list.html?p=1" --delay 0
 s "$T" crawl --delay 0 --json
 json "crawl --json: 12 rows from 3 pages, progress in notes" 'rc==0 and len(d["rows"])==12 and d["pages"]==3 and "no next page; done" in d["notes"]'
 
+# --- output integrity on failure, repeated headers and reordered columns
+s "$T" go "$URL/table-edge.html?empty" --delay 0
+echo sentinel >"$tmp/previous.tsv"
+s "$T" crawl -o "$tmp/previous.tsv"
+errs "crawl errors on an empty first page" 1 "page 1"
+holds "failed crawl preserves old output" test "$(cat "$tmp/previous.tsv")" = sentinel
+s "$T" go "$URL/table-edge.html?duplicate" --delay 0
+s "$T" table --json
+json "duplicate and metadata headers retain every value" 'rc==0 and d["rows"]==[{"Price":"10","Price_2":"20","id_2":"original","link_2":"label","__proto__":"value","id":"42","link":a[0]}]' "$URL/item"
+s "$T" go "$URL/table-edge.html?cap" --delay 0
+s "$T" table --json --max 6 -o "$tmp/cut.json"
+json "short JSON cap writes a valid empty array" 'rc==0 and json.load(open(d["file"]))==[] and "2 rows omitted" in str(d["notes"])'
+s "$T" table --json --max 11
+json "JSON cap fits exactly one complete row" 'rc==0 and d["rows"]==[{"A":"1"}] and "1 row omitted" in str(d["notes"])'
+s "$T" go "$URL/table-edge.html?first" --delay 0
+s "$T" crawl --delay 0 -o "$tmp/previous.tsv"
+holds "successful crawl replaces old output with aligned columns" test "$RC:$(cat "$tmp/previous.tsv")" = $'0:Product\tPrice\nApple\t15\nPear\t20'
+s "$T" go "$URL/table-edge.html?repeat" --delay 0
+s "$T" crawl --delay 0 --json
+json "identical rows without ids count once despite key order" 'rc==0 and d["pages"]==1 and d["rows"]==[{"Product":"Apple","Price":"15"}]'
 # --- long.html: 40 two-row records (Hacker News-shaped) with spacer rows
 s "$T" go "$URL/long.html" --delay 0
 s "$T" text

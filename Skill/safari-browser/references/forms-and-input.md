@@ -1,11 +1,15 @@
 # Forms, keys, rich text, uploads, downloads, dialogs
 
+## Input order
+
+1. Use `--background` on every input below. Check `read --diff` or the field value before retrying. Even a blocked popup can follow a successful action.
+2. If ignored, try `click e4 --background --ax` or `fill e5 Ada --background --ax` on a plain button, checkbox or text input with a unique HTML id in the top document. Requires Accessibility and a selected tab in inactive Safari. No multi-fill, `--submit`, `--answer`, `--right` or coordinates. Never switch tabs to enable AX.
+3. Use `--os` only as a last resort if the user allows interruption and the verb supports it. Remove both background flags. Safari comes forward. Accessibility is required.
+
 ## Fields
 
-- One command for a form: `safari t5 fill e4=Ada e5=Large e6=true` (text, `<select>` option text or value, `true`/`false` for checkboxes and radios). Quote values with spaces: `e4="Ada Lovelace"`.
-- One field: `fill e4 "text"` replaces everything, `type e4 "text"` appends; keep what must stay (a search filter like `is:issue`).
-- Checkboxes and radios: `check e6` / `uncheck e6` (or `fill e6=true`) set the state and are safe to repeat; `click` toggles. A radio cannot be unchecked: check another option of its group.
-- Every element argument can also be `--sel CSS` or `--xy X,Y`: `fill --sel 'input[name=email]' a@b.c`.
+- `safari t5 fill e4="Ada Lovelace" e5=Large e6=true --background` sets text, a select option and a checkbox. `fill` replaces, `type` appends. Preserve existing filters.
+- `check e6` / `uncheck e6` are repeatable. `click` toggles. To clear a radio choose another.
 - `· also changed: …` lists fields the page changed (autofill, resets): check them before submitting.
 - Some fields commit only when you leave them (cart quantities): `fill e7 2 && key Tab e7`, then check the result.
 - `select e5 "Large"` picks an option of a `<select>`; a miss lists the options. Custom dropdowns (react-select etc.) are not `<select>`: `fill e18 Maths && key Enter e18`, or `click` the box, then `read -q` the option and `click` it.
@@ -16,8 +20,7 @@
 ## Clicks and pointer
 
 - `click e12 --right` opens a context menu. `drag e4 --to e6` (or `--to '#column-b'`) drags and drops.
-- `hover e5` applies the page's CSS `:hover` rules, so hover menus open; use `--os` only when it says stylesheets were unreadable and nothing showed.
-- `--os` sends real mouse and keyboard events. It brings Safari forward for a moment and needs Accessibility permission for the terminal app, which only the user can grant. Keys follow the keyboard layout (`cmd+i` works on Turkish Q, AZERTY).
+- `hover e5 --background` applies readable CSS hover rules. Check the menu with `read`.
 - `scroll` (one screen), `scroll -400`, `scroll e30` (into view), `scroll e30 400` (the box that holds it).
 
 ## Keys and rich text
@@ -34,13 +37,13 @@
 ## Files
 
 - Upload: `upload e9 a.pdf b.png` (an `<input type=file>`, 10 MB total). Drop zones without one: `drop` (see `storage-and-files.md`).
-- Download: click the link, then `safari downloads --wait` prints the saved path (exit 1 if it failed). `waiting … allow downloads from <site>`: ask the user to click Allow.
+- `downloads --wait` reports the saved path. Background guards can block download links. Check before retrying.
 
 ## Dialogs (alert / confirm / prompt)
 
 - In tabs you work in: `alert` acknowledged, `confirm`/`prompt` **dismissed** by default, each reported as `⚠ dialog …`.
 - To accept: `click e12 --answer accept` (or a prompt reply: `--answer "Ada"`), or `safari t5 dialog accept` before the click. Accept only when the user wants that action.
-- "Safari did not answer in time; the page may be showing a dialog": a native dialog is up. Answer it with `dialog dismiss` (or `accept`).
+- A native dialog may require showing the tab. Stop and tell the user if background input cannot handle it.
 - Prompt in a cross-origin frame: use its frame ref (`click f1e3 --answer "Ada"`).
 
 ## Recipe: check a form flow

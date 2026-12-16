@@ -42,7 +42,7 @@ enum Capture {
         return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
     }
 
-    private static func frame(_ el: AXUIElement) -> CGRect? {
+    static func frame(_ el: AXUIElement) -> CGRect? {
         guard let p = attr(el, kAXPositionAttribute), let s = attr(el, kAXSizeAttribute) else { return nil }
         var pt = CGPoint.zero
         var sz = CGSize.zero

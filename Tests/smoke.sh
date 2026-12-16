@@ -39,6 +39,29 @@ parses '"submit":"e6"' t5 fill e4=Ada e6=Bo --submit
 check "fill without an element is a usage error" test "$(code t5 fill x)" = 2
 check "select does not take --submit" test "$(code t5 select e3 x --submit)" = 2
 parses '"x":120' t5 click --xy 120,300
+check "xy rejects invalid components" test "$(code t3 click --xy 10,bad,20)" = 2
+check "xy rejects empty components" test "$(code t3 click --xy 10,,20)" = 2
+check "xy rejects NaN" test "$(code t3 click --xy NaN,20)" = 2
+check "region rejects infinity" test "$(code t3 shot --region 0,0,inf,100)" = 2
+check "region rejects invalid components" test "$(code t3 shot --region a,1,2,3,4)" = 2
+check "click rejects duplicate targets" test "$(code t3 click e2 --ref e3)" = 2
+check "js rejects duplicate targets" test "$(code t3 js el e2 --ref e3)" = 2
+check "shot rejects a ref with a region" test "$(code t3 shot e2 --region 0,0,1,2)" = 2
+check "read rejects competing targets" test "$(code t3 read --ref e1 --sel a)" = 2
+check "repeated selector rejected" test "$(code t3 click --sel a --sel b)" = 2
+check "JSON table rejects character offset" test "$(code t3 table --json --offset 1)" = 2
+check "JSON table needs room for []" test "$(code t3 table --json --max 1)" = 2
+check "crawl preserves old output and reports a failed Next lookup" python3 Tests/crawl_failure.py "$BIN"
+parses '"background":true' t5 click e2 --background
+parses '"background":true' t5 shot --background --full
+parses '"os":true' t5 click e2 --os
+parses '"ax":true,"background":true' t5 click e2 --background --ax
+parses '"text":"--background"' t5 type -- --background
+check "background and os conflict" test "$(code t5 click e2 --os --background)" = 2
+check "ax is explicit background only" test "$(code t5 click e2 --ax)" = 2
+check "ax does not submit" test "$(code t5 fill e2 value --background --ax --submit)" = 2
+check "ax requires one field" test "$(code t5 fill e1=a e2=b --ax --background)" = 2
+check "show cannot be background" test "$(code t5 show --background)" = 2
 parses '"dy":-400' t5 scroll -400
 parses '"dy":400' t5 scroll e30 400
 parses '"text":"accept"' t5 click e12 --answer accept

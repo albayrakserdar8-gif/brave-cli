@@ -14,24 +14,24 @@ enum CLI {
         ("read", "[T] read [-q Q] [--all] [--full] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
         ("text", "[T] text [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]   page as markdown"),
         ("links", "[T] links [-q Q] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
-        ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   rows as TSV"),
+        ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   TSV or --json (whole rows, no --offset)"),
         ("crawl", "T crawl [--next TEXT] [--pages N (5)] [--delay S] [--sel CSS|--rows CSS] [-o FILE]   from this page on: table, next page, repeat"),
-        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--os]   (dblclick, hover alike)"),
-        ("dblclick", "[T] dblclick R [--os]"),
-        ("hover", "[T] hover R [--os]"),
+        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--os|--background [--ax]]"),
+        ("dblclick", "[T] dblclick R [--os|--background]"),
+        ("hover", "[T] hover R [--os|--background]"),
         ("drag", "[T] drag R --to R2|CSS        drag and drop"),
-        ("fill", "[T] fill R TEXT | fill R=V R2=V2 …  (true/false for checkboxes) [--submit] [--os]   --submit: then Enter"),
+        ("fill", "[T] fill R TEXT | fill R=V R2=V2 …  (true/false for checkboxes) [--submit] [--os|--background [--ax]]   --submit: then Enter"),
         ("check", "[T] check R | uncheck R      set a checkbox or radio (safe to repeat)"),
         ("uncheck", "[T] uncheck R"),
-        ("type", "[T] type [R] TEXT [--submit] [--os]   append; without R into the focused field"),
+        ("type", "[T] type [R] TEXT [--submit] [--os|--background]   append; without R into the focused field"),
         ("select", "[T] select R OPTION | select R TEXT   (option of a <select>; text in a field or editor)"),
-        ("key", "[T] key KEY [R] [--os]        Enter, Escape, cmd+a, shift+Tab…"),
-        ("scroll", "[T] scroll [DY] [R] [--os]"),
+        ("key", "[T] key KEY [R] [--os|--background]        Enter, Escape, cmd+a, shift+Tab…"),
+        ("scroll", "[T] scroll [DY] [R] [--os|--background]"),
         ("wait", "[T] wait TEXT | --ref R | --sel CSS | --load  [--gone] [--timeout S]"),
         ("upload", "[T] upload R FILE…"),
         ("dialog", "[T] dialog accept|dismiss|TEXT"),
         ("js", "[T] js CODE|- [R] [--max N] [-o FILE]   async function body; bare expression ok; R is `el`"),
-        ("shot", "[T] shot [R|--sel CSS|--full] [--region x,y,w,h] [--width N] [-o FILE]   JPEG → path; --full: whole page"),
+        ("shot", "[T] shot [R|--sel CSS|--full] [--region x,y,w,h] [--width N] [-o FILE]   [--background]   JPEG → path; --full: whole page"),
         ("logs", "[T] logs [--net] [--errors|--warn] [--new] [-p PAT] [--id nN] [--limit N] [--clear]"),
         ("locator", "[T] locator R                 a CSS selector for R that lasts across page loads (--sel)"),
         ("highlight", "[T] highlight R [--for S (5; 0 = until --hide)] | highlight --hide   box around R in the user's view"),
@@ -58,6 +58,8 @@ enum CLI {
         Elements can also be given as --sel CSS or --xy X,Y. Without T: the last tab used.
         --max N caps output (read/text/links/table 6000, js 4000; 0 = all); -o FILE writes it all.
         Notes such as "… N more chars" go to stderr (merged into stdout: after the data, as "note: …").
+        --background on input and shot: never raise Safari, switch tabs or send OS events.
+        --background --ax: Accessibility click or fill in a selected tab of inactive Safari.
         --json (any verb): one JSON object on stdout (ok, kind, tab, url, text or rows, notes), nothing on stderr.
 
         """ + verbs.filter { !["dblclick", "hover", "uncheck"].contains($0.name) }.map { "  safari " + $0.usage }.joined(separator: "\n")
@@ -71,7 +73,7 @@ enum CLI {
         "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
-        "--all": "all", "--full": "full", "--diff": "diff", "--os": "os", "--gone": "gone",
+        "--all": "all", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--ax": "ax", "--gone": "gone",
         "--private": "private", "--net": "net", "--errors": "errors", "--warn": "warn",
         "--new": "new", "--clear": "clear", "--right": "right", "--id-only": "idonly", "--wait": "wait",
         "--load": "load", "--window": "window", "--agents": "agents", "--hide": "hide", "--submit": "submit", "--block": "block", "--doc": "doc", "--global": "global", "--list": "list", "--stop": "stop",
@@ -80,7 +82,7 @@ enum CLI {
     private static let allowed: [String: Set<String>] = {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
-        return [
+        var options: [String: Set<String>] = [
             "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop"], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
@@ -91,6 +93,12 @@ enum CLI {
             "js": ["ref", "selector", "xy", "max_chars", "out"], "shot": ["ref", "selector", "region", "max_width", "out", "full"],
             "logs": ["net", "errors", "warn", "new", "pattern", "id", "limit", "clear"],
         ]
+        for verb in ["click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll", "check", "uncheck", "select", "upload", "drop", "dialog", "shot"] {
+            options[verb]?.insert("background")
+        }
+        options["click"]?.insert("ax")
+        options["fill"]?.insert("ax")
+        return options
     }()
     private static let global: Set = ["tabs", "open", "status", "stop", "help", "downloads", "rate"]
 
@@ -106,8 +114,12 @@ enum CLI {
         let cut = argv.firstIndex(of: "--") ?? argv.endIndex
         var (tool, args, out) = try parseVerb(argv[..<cut].filter { $0 != "--json" } + argv[cut...])
         if tool != "help" { args["json"] = true }
-        // Rows cut at --max are no longer JSON: --json takes every row unless --max says otherwise.
-        if tool == "table", args["max_chars"] == nil { args["max_chars"] = 0 }
+        if tool == "table" {
+            guard args["offset"] as? Int ?? 0 == 0 else { throw Usage(msg: "table --json cannot start at a character --offset") }
+            let cap = args["max_chars"] as? Int ?? 0
+            guard cap == 0 || cap >= 2 else { throw Usage(msg: "table --json needs --max 0 or at least 2 characters") }
+            args["max_chars"] = cap
+        }
         return (tool, args, out)
     }
 
@@ -156,6 +168,7 @@ enum CLI {
                 guard inline != nil || i < rest.count else { throw bad("\(a) needs a value") }
                 let v = inline ?? rest[i]
                 if inline == nil { i += 1 }
+                if ["ref", "selector", "xy", "region"].contains(k), o[k] != nil { throw bad("give \(a) only once") }
                 // --header and --resp-header may repeat (kept apart by NUL, which no value contains).
                 if k == "hq" || k == "hs" {
                     guard !v.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) else { throw bad("header values cannot contain line breaks") }
@@ -169,6 +182,9 @@ enum CLI {
             }
         }
 
+        if ["ref", "selector", "xy", "region"].filter({ o[$0] != nil }).count > 1 {
+            throw bad("give only one target")
+        }
         var args: [String: Any] = [:]
         if let tab { args["tab"] = tab }
         func int(_ k: String) throws {
@@ -177,13 +193,18 @@ enum CLI {
             args[k] = n
         }
         func nums(_ s: String, _ n: Int, _ what: String) throws -> [Double] {
-            let v = s.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            guard v.count == n else { throw bad("\(what) must be \(n) comma-separated numbers") }
-            return v
+            let parts = s.split(separator: ",", omittingEmptySubsequences: false)
+            let message = "\(what) must be \(n) comma-separated finite numbers"
+            guard parts.count == n else { throw bad(message) }
+            return try parts.map {
+                guard let value = Double($0.trimmingCharacters(in: .whitespaces)), value.isFinite else { throw bad(message) }
+                return value
+            }
         }
         /// Element: a leading positional ref, --ref, --sel or --xy.
-        func target(required: Bool) throws {
-            if let p = pos.first, isRef(p) { args["ref"] = p; pos.removeFirst() }
+        func target(required: Bool, positional: Bool = true) throws {
+            if positional, let p = pos.first, isRef(p) { args["ref"] = p; pos.removeFirst() }
+            if args["ref"] != nil, o["ref"] != nil || o["region"] != nil { throw bad("give only one target") }
             if let r = o["ref"] { args["ref"] = r }
             if let s = o["selector"] { args["selector"] = s }
             if [args["ref"], args["selector"], o["xy"]].compactMap({ $0 }).count > 1 { throw bad("give one element: a ref, --sel or --xy") }
@@ -200,6 +221,16 @@ enum CLI {
         func one(_ what: String) throws -> String {
             guard pos.count == 1 else { throw bad(pos.isEmpty ? "\(verb) needs \(what)" : "unexpected \(pos.dropFirst().joined(separator: " ")) (quote text with spaces)") }
             return pos.removeFirst()
+        }
+        if f.contains("background") {
+            guard !f.contains("os") else { throw bad("--background and --os are mutually exclusive") }
+            args["background"] = true
+        }
+        if f.contains("ax") {
+            guard f.contains("background"), !f.contains("right"), !f.contains("submit"), o["answer"] == nil, o["xy"] == nil else {
+                throw bad("--ax requires --background and a single click or fill with a ref or --sel")
+            }
+            args["ax"] = true
         }
         if f.contains("os") { args["os"] = true }
         /// Seconds between page loads: "10" or "8-14".
@@ -399,7 +430,6 @@ enum CLI {
         case "table":
             try noMore()
             for k in ["ref", "selector", "rows"] { if let v = o[k] { args[k] = v } }
-            if args["ref"] != nil, args["selector"] != nil { throw bad("give --ref or --sel, not both") }
             try int("max_chars")
             try int("offset")
             outAll()
@@ -433,6 +463,7 @@ enum CLI {
             args["action"] = "drag"
             return ("act", args, nil)
         case "fill" where !pos.isEmpty && pos.allSatisfy({ s in s.firstIndex(of: "=").map { isRef(String(s[..<$0])) } ?? false }):
+            guard !f.contains("ax"), o["ref"] == nil, o["selector"] == nil, o["xy"] == nil else { throw bad("field assignments already specify their targets") }
             var fields: [String: String] = [:]
             for p in pos {
                 let eq = p.firstIndex(of: "=")!
@@ -499,14 +530,7 @@ enum CLI {
         case "js":
             // An element after the code (a ref, --sel or --xy) is `el` in the code.
             if pos.count >= 2, let last = pos.last, isRef(last) { args["ref"] = last; pos.removeLast() }
-            if let r = o["ref"] { args["ref"] = r }
-            if let s = o["selector"] { args["selector"] = s }
-            if [args["ref"], args["selector"], o["xy"]].compactMap({ $0 }).count > 1 { throw bad("give one element: a ref, --sel or --xy") }
-            if let xy = o["xy"] {
-                let v = try nums(xy, 2, "--xy")
-                args["x"] = v[0]
-                args["y"] = v[1]
-            }
+            try target(required: false, positional: false)
             if let r = args["ref"] as? String, r.hasPrefix("f") { throw bad("js runs in the top frame; a ref inside a frame cannot be `el`") }
             var code = pos.joined(separator: " ")
             if pos.isEmpty || pos == ["-"] {
@@ -518,10 +542,8 @@ enum CLI {
             outAll()
             return ("js", args, o["out"])
         case "shot":
-            if let p = pos.first, isRef(p) { args["ref"] = p; pos.removeFirst() }
-            if let r = o["ref"] { args["ref"] = r }
+            try target(required: false)
             if let r = args["ref"] as? String, r.hasPrefix("f") { throw bad("shot cannot crop to a ref inside a frame; crop to the frame with --sel iframe, or use --region") }
-            if let s = o["selector"] { args["selector"] = s }
             try noMore()
             if let r = o["region"] { args["region"] = try nums(r, 4, "--region") }
             if f.contains("full") {

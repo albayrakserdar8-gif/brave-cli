@@ -11,7 +11,8 @@ Syntax: `safari [TAB] VERB [ARGS]`. `TAB` is an id like `t3`; refs like `e12` co
 
 ## Ground rules
 
-- **Work in your own tab.** `safari open URL` opens one in the background and prints `opened t5: title | url` (`--id-only`: just `t5`). Put that id first on every later command (`safari t5 read`). Without an id a command goes to the last tab anyone used; with several `open`ed tabs it is refused. Private tab, when the user asks: `open URL --private`.
+- **Work in your own tab.** `safari open URL --id-only` prints its id. Use it on every call (`safari t5 read`). Omitting it can target the last tab anyone used or fail if multiple agent tabs are open. Add `--private` if requested.
+- **Stay in the background.** Add `--background` to each input command and `shot`, including examples below that omit flags. Check the result before retrying. If the page ignored input, try `--background --ax` where supported (see `forms-and-input.md`). Use `--os` only as a last resort when the user allows Safari to come forward. Never combine it with `--background` or switch automatically.
 - **Close what you opened** (`safari t5 close`). Never close, navigate or type in the user's tabs on your own initiative; `show` changes what they see, so use it only when they want to look.
 - **Ask before anything with consequences:** submitting or sending forms, posting, buying, deleting, changing account settings, accepting a confirm dialog that does any of these.
 - If a command says a tab is gone, run `safari tabs`; do not guess.
@@ -23,7 +24,7 @@ Syntax: `safari [TAB] VERB [ARGS]`. `TAB` is an id like `t3`; refs like `e12` co
 ```bash
 safari open "https://example.com/search?q=x"   # quote URLs; → opened t5
 safari t5 read                 # controls with refs: e4 textbox "Name" ="", e10 button "Send"
-safari t5 fill e4="Ada" e6=true && safari t5 click e10
+safari t5 fill e4="Ada" e6=true --background && safari t5 click e10 --background
 safari t5 text -q "order total"   # the relevant text, not the whole page
 safari t5 close
 ```
@@ -39,7 +40,7 @@ safari t5 close
 | Links | `links` (`-q` filters) |
 | What an action changed | its result line first; then `read --diff` |
 | Below the fold | `read --full`, or `scroll` then `read --diff` |
-| Looks, images, canvas | `shot` → a JPEG path to open; costs far more than `read` |
+| Looks, images, canvas | `shot --background` (selected tab only) |
 
 `-q` takes words, or a regex in slashes (`-q '/^sign (in|up)$/i'`) with `read`, `text` and `links`. Output is capped (6000 chars; js 4000). The `… N more chars; --offset K` note goes to stderr (merged into stdout: after the data, as `note: …`); `--max 0` lifts the cap, `-o FILE` writes it all. Filter the output (`| grep -i price`) or save to a file. Refs belong to the current page: after a navigation or a "stale" error, read again.
 
@@ -50,9 +51,8 @@ safari t5 close
 - `click e12` (or `--sel CSS`, `--xy X,Y`). The result ends with `→ title | url` when the page changed (already waited), `· new text: …`, `· failed: n7 POST 400 …`, or `(no change on the page yet)`; then `wait` for what you expect and `read --diff`.
 - `fill e4=Ada e5=Large e6=true` fills a form; `check e6`/`uncheck e6` set a box; `type` appends (`type "text"` into the focused field); `--submit` on `fill`/`type` presses Enter after (`fill e2="buy milk" --submit && type "walk dog" --submit`); `select e5 "Large"`; `key Enter e4`. Dates: type them into the field. Dropdowns that filter as you type: `fill e18 Maths && key Enter e18`.
 - `wait "Order placed"` (or `--sel`, `--gone`, `--load`); prefer it to sleeping. Do not `wait` right after a click that navigated.
-- Pages that ignore you: repeat with `--os` (real input; brings Safari forward).
-- A click that opens a tab reports it: `→ opened t6: …`; it is your tab, close it when done.
-- Bot checks are waited out by `open`/`go`. One that stays (a captcha) exits 1: `show` the tab, ask the user to solve it, then `wait --load`.
+- For a blocked popup, check the page and open the intended link directly if safe (see `selectors.md`).
+- A persistent captcha exits 1. Ask the user to solve it, `show` only if requested, then `wait --load`.
 - A block page ("you have been blocked") exits 1 at once and holds the site's loads for 15 min: do not reload, retry or re-submit; tell the user.
 - Dialogs in your tabs are answered for you (`confirm` **dismissed**) and reported as `⚠ dialog …`. To accept: `click e12 --answer accept` (a prompt: `--answer "text"`), only when the user wants that action.
 

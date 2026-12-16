@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Safari CLI background fixture</title>
+<form id="form" onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted '+this.elements.message.value">
+  <label>Background message <input id="field" name="message"></label>
+  <button id="send">Send</button>
+</form>
+<button id="press" onclick="this.textContent='pressed '+event.isTrusted">Background AX Press</button>
+<label><input type="checkbox" id="check">Background toggle</label>
+<p id="out"></p>
+<a href="frame.html#bg" id="blank" target="_blank">Background blank</a>
+<button id="popup" onclick="window.open('frame.html#win')">Popup</button>
+<button id="focus" onclick="window.focus()">Focus</button>
+<form target="_blank" action="frame.html"><button id="newform">New form</button></form>
+<script>window.originals = [window.open, window.focus, window.print];</script>

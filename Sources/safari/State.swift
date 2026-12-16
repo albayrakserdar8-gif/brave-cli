@@ -19,9 +19,7 @@ enum State {
             let r = try Client.send(tool, base.merging(a) { $1 })
             // Later steps stay on the tab the first one used, whatever becomes the default.
             if base["tab"] == nil, let t = r["tab"] { base["tab"] = t }
-            let s = Client.split(r["text"] as? String ?? "")
-            guard r["ok"] as? Bool == true else { throw Client.Failure(msg: s.data) }
-            return s
+            return try Client.checkedText(r)
         }
         func json(_ s: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(s.utf8)) }
         do {
@@ -63,7 +61,7 @@ enum State {
                 return fail("safari: \(path) is for \(want); open it in this tab first (the tab is on \(on))")
             }
         } catch let f as Client.Failure {
-            return fail(f.msg.hasPrefix("safari") ? f.msg : "safari: " + f.msg)
+            return f.report(tab: base["tab"] as? String)
         } catch {
             return fail("safari: \(error)")
         }

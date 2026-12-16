@@ -83,7 +83,7 @@ Safari eklentileri `file://` sayfalarına sokmaz, bu yüzden safari onları redd
 |---|---|---|
 | Safari eklentisi, her web sitesinde | Her şey | Gerekli |
 | Ekran Kaydı | Ekranda olmayan sekmenin `shot`'ı | Yalnızca o zaman |
-| Erişilebilirlik | `--os`, yerel iletişim kutuları, gizli pencere açma | İsteğe bağlı |
+| Erişilebilirlik | `--os`, `--background --ax`, yerel iletişim kutuları, gizli pencere açma | İsteğe bağlı |
 
 Bu izinler ajanı çalıştıran uygulamaya (terminaline) verilir. Otomasyon ve "Allow JavaScript from Apple Events" artık kullanılmaz.
 
@@ -125,12 +125,16 @@ Sonuçlar stdout'a gider; hatalar stderr'e, çıkış kodu 1 ile (yanlış kulla
 
 `--json` her komutla çalışır: stdout'a tek bir JSON nesnesi yazar, stderr'e hiçbir şey yazmaz; çıkış kodu aynı kalır. Nesnede `ok`, sekme kimliği, sekmenin `url`'i (`title` çoğunlukla sayfa yükleyen çağrılardan sonra, `nav` sayfa yüklendiyse), `text` ve `notes` bulunur; hata durumunda `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `usage` ya da `error`) ve `error`. `table` ve `crawl` satırları `rows` içinde verir. Bu Kasım 2026'da değişti: `table --json` ve `crawl --json` eskiden çıplak bir dizi yazıyordu; `jq '.[]'` artık `jq '.rows[]'` olur (`-o DOSYA` ile dosyada yine dizi durur).
 
+Aynı adlı sütunlara `Price_2` gibi ekler verilir. `table --json` ile `--max` değeri 0 veya en az 2 olabilir. Sınıra yalnızca tam satırlar dahil edilir. Hiçbir satır sığmazsa boş dizi döner ve atlanan satır sayısı notlarda belirtilir. Karakter konumu (`--offset`) yalnızca TSV için geçerlidir. `crawl`, TSV sütunlarını ada göre hizalar ve sütun eklenir veya çıkarılırsa durur. Sütunlar değişiyorsa `--json` kullanın. `crawl -o DOSYA` başarı durumunda dosyayı atomik olarak değiştirir. Veri toplama sırasında hata olursa dosya korunur ve o ana kadar toplanan satırlar stdout'a yazılır.
+
 Nasıl davranır:
 
 - **Ref'ler.** `read` her öğeye `e12` gibi bir ref verir, işlemler bunu kullanır. Ref'ler yalnızca o sayfa için geçerlidir.
 - **Sekmeler.** Sekmeler `t3` gibi kalıcı kimlikler alır. Safari her işlemden önce sekmenin hâlâ beklenen sekme olduğunu doğrular; safari yanlış sekmede işlem yapmaz. Sekme kimliği verilmeyen komutlar son kullanılan sekmeye gider; yeni sekmeler arka planda açılır. `open --private` gizli pencere açar (sonraki gizli sekmeler ona eklenir); `tabs` bu sekmeleri `(private)` diye işaretler. `open` ile açılan sekmeler ve onlardaki tıklamaların açtığı sekmeler (`→ opened t6`) `(agent)` diye işaretlenir; 30 dakika boyunca hiçbir komut kullanmazsa daemon onu kapatır (senin pencerelerinden birinde görünen sekme ve `show` ile öne getirilen sekme hariç). Ortamdaki `SAFARI_TAB=t3`, sekme belirtmeyen komutlar için t3'ü kullandırır.
 - **Zengin metin.** `select R "kelimeler"` bir alanda ya da editörde metni seçer; ardından `key cmd+b R` (ya da `cmd+i`, `cmd+u`) onu biçimlendirir. Bu, odak alamayan frame'lerdeki editörlerde de çalışır.
 - **Sonuçlar.** İşlemler sayfa yüklenmesini bekler ve sayfa değişince `→ başlık | adres` bildirir. Yeni beliren metni, başarısız istekleri (4xx/5xx) ve değişen diğer alanları da yazar.
+- **Arka plan.** Girdi komutlarına `--background` ekleyin. Örneğin `safari t5 fill --sel '#name' Ada --background`. Bu modda CLI sekme seçmez, Safari’yi öne getirmez ve sistem geneline girdi göndermez. İşlem sırasında açılır pencere, pencere odağı ve yazdırma isteklerini engeller. Sayfa politikası korumaların kurulmasını önlerse işlem durur. Sayfanın kendi kodu daha sonra başka işlemler yapabilir. Bir istek engellenmeden önce sayfa değişmiş olabileceğinden tekrar denemeden önce sonucu kontrol edin. `shot --background` yalnızca seçili sekmede uzantıyla görüntü alır. `--os` ve `--background` birlikte kullanılamaz.
+- **Erişilebilirlik.** `safari t5 click --sel '#save' --background --ax` veya `safari t5 fill --sel '#name' Ada --background --ax` ile macOS Erişilebilirlik API’sini kullanabilirsiniz. Safari arka planda, sekme kendi penceresinde seçili ve URL’si seçili sekmeler arasında benzersiz olmalı. Ana belgedeki benzersiz HTML kimliğine sahip normal butonlar, onay kutuları ve düz metin alanları desteklenir. Form gönderme düğmeleri kapsam dışıdır. Hedefe erişilemezse CLI izin penceresi açmaz, sekme değiştirmez ve başka yöntem denemez. Diğer masaüstlerindeki pencereler Erişilebilirlik ağacında görünmeyebilir. Seçili olmayan sekmelerde tek başına `--background` kullanın.
 - **Girdi.** Tıklama ve yazma varsayılan olarak sayfa içi olaylardır: Safari arka planda kalır, imleç sende kalır. `--os`, sayfa içi olayları yok sayan siteler için gerçek fare/klavye olayı gönderir ve Safari'yi kısa süre öne getirir.
 - **İletişim kutuları.** `alert` onaylanır; `confirm`/`prompt`, önceden `dialog` ya da `click --answer` ile yanıt verilmediyse reddedilir. Her biri sonuçta bildirilir. Yalnızca safari'nin çalıştığı sekmeler etkilenir; kendi gezinmende kutular normal çıkar.
 - **Ekran görüntüsü.** Safari başka bir masaüstündeyse ya da tam ekrandaysa yaklaşık bir saniye öne getirilir, sonra önceki uygulamaya dönülür.
@@ -209,7 +213,7 @@ Sınama tek bir Mac'te (macOS 27) yapıldı, geniş bir site yelpazesinde denenm
 - `--os` tuşları klavye düzenini izler (karakter tuşları etkin düzende bulunur), böylece `cmd+i` Türkçe Q'da da AZERTY'de de doğru tuşa gider; `key A` büyük A yazar.
 - Katı CSP'li sitelerde (GitHub, Gmail) eklenti `js`'i ayrı bir ortamda çalıştırır: DOM'u görür, sayfanın JavaScript değişkenlerini görmez.
 - `--os` tıklamaları tarayıcı arayüzünün tamamının sayfanın üstünde olduğunu varsayar. Sayfanın altında bir araç çubuğu ya da panel varsa tıklama hedefi kaçırabilir.
-- Safari'nin penceresi ya da sekme önden çekilirse `--os` durur; yakalama sırasında sekme değişirse ekran görüntüsü atılır. Arka plandaki Safari'ye gerçek girdi gönderilemez: macOS gönderilen olayları yalnızca ekrandaki pencereye iletir (Aralık 2026'da denendi).
+- Safari'nin penceresi ya da sekme önden çekilirse `--os` durur; yakalama sırasında sekme değişirse ekran görüntüsü atılır. Arka plandaki pencerede desteklenen denetimler için `--background --ax` doğrudan Erişilebilirlik öğesini hedefler.
 - Sayfa içi tıklamayla çağrılan `window.open` Safari'nin popup engelleyicisine takılır; sonuç bunu söyler. `target=_blank` linklerini safari kendisi arka planda açar.
 - Agent sekmelerinde console yakalama her sayfa commit edilince başlar; hızlı bir sayfanın inline çıktısı bundan önce kalabilir.
 - safari'nin henüz girmediği bir sitenin ilk yüklenişinde açılan iletişim kutuları Safari'nin kendisinindir ve çağrıları 20 sn bekletir. `dialog` bunları Erişilebilirlik üzerinden yanıtlar, ama yalnızca o sekmede bir çağrı zaman aşımına uğradıktan sonra; bu yüzden görünen sekmedeki bir kutu önce bir kez 20 sn bekletebilir.
@@ -228,13 +232,14 @@ Sınama tek bir Mac'te (macOS 27) yapıldı, geniş bir site yelpazesinde denenm
 - `main.js` (konsol ve ağ kancaları, iletişim kutusu yerine geçenler, kaydedici, route kopyaları) yalnızca safari'nin çalıştığı sayfalarda değil, gezdiğin her sayfada çalışır. Tuttuğu veri sınırlıdır (önizlemeler, 4000 karakterlik gövdeler); iletişim kutuları ve route'lar yalnızca safari'nin dokunduğu sekmelerde devreye girer.
 - Düz bir route'un sayfadaki kopyası, çöken ya da öldürülen bir daemon'dan sonra da yaşar: kirası bitene (en çok 37 dk) ya da sekmeye bir sonraki safari çağrısına kadar, bir taklidin eşleştiği fetch/XHR istekleri `__smcp_m=…` işaretini taşımaya devam eder ve yönlendirme kuralı kalktığı için bu işaretle gerçek siteye gider.
 - `text` kipi bağlantı metinlerini ve veri tablosu hücrelerini kırpar (200 karakter, 60 satır); karmaşık tablolarda düzen bozulabilir. Sayfa düzeni için kullanılan tablolar metin olarak okunur.
-- Her isteğin yanıt gövdesini okumak ve `--os` olmadan gerçek (güvenilir) girdi, Safari'nin Web Inspector protokolünü gerektirir; kendi Safari'nde bunu yalnızca Apple imzalı uygulamalar kullanabilir. Apple'ın `safaridriver --mcp`'si bunu sekmelerini ve çerezlerini görmeyen ayrı, temiz bir oturumda sunar.
+- Her isteğin yanıt gövdesini okumak Safari'nin Web Inspector protokolünü gerektirir; kendi Safari'nde bunu yalnızca Apple imzalı uygulamalar kullanabilir. Apple'ın `safaridriver --mcp`'si bunu sekmelerini ve çerezlerini görmeyen ayrı, temiz bir oturumda sunar.
 
 ## Geliştirme
 
 ```bash
 make test                                                   # derleme, sayfa betiği sözdizimi, selftest, CLI ve daemon testi
 make test-live                                              # gerçek Safari'de canlı sınamalar (eklenti açık; kendi arka plan sekmeleri)
+LIVE_AX=1 make test-live                                    # Erişilebilirlik ve odak testleri, Safari ile aynı masaüstünde açık Safari penceresi olmadan başlatın
 (cd Tests && python3 -m http.server 8765 --bind 127.0.0.1)  # test sayfalarını sun
 ```
 

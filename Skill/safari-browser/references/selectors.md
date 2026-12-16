@@ -6,7 +6,7 @@ Refs (`e12`) die on every page load. For a script or a sequence you will run aga
 
 ```bash
 safari t5 locator e10        # --sel 'button[data-testid="buy"]'  e10 button "Buy"
-safari t5 click --sel 'button[data-testid="buy"]'
+safari t5 click --background --sel 'button[data-testid="buy"]'
 ```
 
 Plain text has refs too: `read -q "some words"` lists it as `eN text "…"`, for `locator`, `highlight` and `js`.
@@ -41,7 +41,7 @@ Refs inside frames (`f1e4`) cannot be `el`: js runs in the top page.
 ```bash
 safari open URL --window --id-only   # → t7, in a separate window
 safari t7 resize 390 844            # → t7 viewport 390x844
-safari t7 shot
+safari t7 shot --background
 ```
 
 ## Cleaning up
@@ -54,6 +54,5 @@ Each agent should name its tab: `safari t5 read`. `SAFARI_TAB=t5` in the environ
 
 ## Popups and new tabs
 
-- A click on a `target=_blank` link opens it in a new background tab, which becomes your agent tab: the result ends `→ opened t6: title | url`. Work in it with its id and close it when done. Once two such tabs are open, every command needs a tab id.
-- `· popup blocked: URL` means the page called `window.open` and Safari blocked it (an in-page click is no user gesture). Repeat the click with `--os`, or `open` the address.
-- `--os` needs Safari in front: macOS does not deliver real clicks or keys to a background window.
+- `--background` blocks new-window links and synchronous popup requests. Inspect `read --diff` and `links` first. A handler may already have changed the page. For an ordinary link you intended to follow, open its verified URL with `safari open URL --id-only`. Never replay a submission just to open a popup.
+- If a command reports `→ opened t6`, use that id and close the tab when done. A popup warning alone is never a reason to switch to `--os`.
