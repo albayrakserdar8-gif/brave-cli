@@ -140,6 +140,9 @@ parses '"act":"save","file":"/tmp/s.json","tab":"t5"},"out":null,"tool":"state"'
 check "state needs a file" test "$(code t3 state save)" = 2
 parses '"tab":"t5"},"out":"p.pdf","tool":"pdf"' t5 pdf -o p.pdf
 check "state needs save or load" test "$(code t3 state keep f.json)" = 2
+mkdir -p "$SAFARI_CLI_HOME/pdfdir"; echo keep >"$SAFARI_CLI_HOME/pdfdir/inside"
+check "pdf -o a folder: exit 1, folder intact, no daemon" bash -c '"$0" t5 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1/inside")" = keep ] && [ ! -S "$SAFARI_CLI_HOME/sock" ]' "$BIN" "$SAFARI_CLI_HOME/pdfdir"
+check "pdf -o in a missing folder: exit 1" test "$(code t5 pdf -o "$SAFARI_CLI_HOME/nope/a.pdf")" = 1
 
 out=$("$BIN" status 2>&1)
 check "daemon starts and answers status" grep -q "daemon pid" <<<"$out"
@@ -197,6 +200,8 @@ check "no extension, crawl --json: exit 1, rows [], the error in the envelope" b
 out=$("$BIN" t999 read 2>&1); rc=$?
 check "no extension: commands fail with the setup message" bash -c '[ "$1" = 1 ] && [[ $2 == *"extension is not connected"* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"
 check "no extension: status says why" bash -c '"$0" status | grep -q "NOT connected"' "$BIN"
+echo old-bytes >"$SAFARI_CLI_HOME/existing.pdf"
+check "pdf that fails keeps the old file" bash -c '"$0" t999 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1")" = old-bytes ]' "$BIN" "$SAFARI_CLI_HOME/existing.pdf"
 # crawl reports a failed page as a note: marked "note: " only when stdout and stderr are one stream.
 out=$("$BIN" t999 crawl 2>&1); rc=$?
 check "merged streams: notes are marked" bash -c '[ "$1" = 1 ] && [[ $2 == "note: safari: page 1: "* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"

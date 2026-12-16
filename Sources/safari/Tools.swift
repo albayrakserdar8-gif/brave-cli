@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 struct ToolError: Error {
     let msg: String
-    /// What went wrong, for callers that branch on it (`--json`): gone, timeout, check, offline,
-    /// noanswer, dialog, or error for everything else.
+    /// What went wrong, for callers that branch on it (`--json`): gone, timeout, check, blocked,
+    /// offline, noanswer, or error for everything else.
     let kind: String
     init(_ msg: String, kind: String = "error") { self.msg = msg; self.kind = kind }
 }
@@ -110,7 +110,9 @@ final class Tools {
         let ext = bridge.ready() ? "extension connected (port \(bridge.port))" : "extension NOT connected: " + bridge.downReason
         let apps = bridge.webApps
         let ignored = apps > 0 && bridge.connected ? " · \(apps) web app cop\(apps == 1 ? "y" : "ies") ignored" : ""
-        return "daemon pid \(getpid()) · \(ext)\(ignored) · \(tabs.count) tabs tracked"
+        let old = bridge.connected && (try? self.ext.listTabs()) != nil && !self.ext.checksXid
+            ? " · extension predates tab-id checks; run Extension/build.sh" : ""
+        return "daemon pid \(getpid()) · \(ext)\(ignored) · \(tabs.count) tabs tracked\(old)"
     }
 
     /// Window server id for a tab's window, for capture, real input and native dialogs.
@@ -148,6 +150,7 @@ final class Tools {
     func call(_ name: String, _ a: [String: Any]) throws -> [Content] {
         dialogs = []
         callTab = nil
+        relisted = false
         navigated = false
         seenURL = []
         seenTitle = []
@@ -159,9 +162,6 @@ final class Tools {
             // Most likely a dialog the page agent could not intercept (shown before it was injected).
             guard let id = current else { throw e }
             blocked.insert(id)
-            if let t = tabs[id], t.visible, let msg = Capture.dialog(wid: cg(t.pos.wid), answer: nil) {
-                throw ToolError("The page shows a dialog: \(jsonString(clip(msg, 200))). Answer it with: safari t\(id) dialog accept (or dismiss).", kind: "dialog")
-            }
             throw ToolError(e.msg + " If so, `safari t\(id) dialog accept` (or dismiss) answers it; it needs Accessibility permission and shows the tab.", kind: "noanswer")
         }
         saveState()
@@ -211,21 +211,165 @@ final class Tools {
             if let r = a["ref"] as? String, r.hasPrefix("f") { v += " (inside frame \(r.prefix { $0 != "e" }): --sel looks in the top page only)" }
             return [.text(v)]
         case "route": return [.text(try route(a))]
-        case "storage": return [.text(try page("storage", a, ["area", "key", "value", "del", "clear", "max_chars"]))]
+        case "storage": return [.text(try page("storage", a, ["area", "key", "value", "del", "clear", "max_chars", "load"]))]
         case "cookies": return [.text(try cookies(a))]
         case "record":
-            return [.text(try page("record", a, ["stop"]))]
+            let v = try page("record", a, ["stop"])
+            return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v).text : v)]
         case "highlight": return [.text(try page("highlight", a, ["ref", "selector", "x", "y", "secs", "hide"]))]
         case "js": return [.text(try js(a))]
         case "screenshot": return try screenshot(a)
         case "logs":
+            let keys = ["kind", "level", "new", "pattern", "id", "limit", "clear", "wr"]
+            guard a["kind"] as? String == "network", a["id"] == nil else { return [.text(try page("logs", a, keys))] }
+            let id = try resolve(a)
+            guard let t = tabs[id], let wr = ext.requests(t.pos, xid: t.xid) else { return [.text(try page("logs", a, keys))] }
+            // The request list stays here: anything sent to the page crosses a DOM event its
+            // scripts can hear. An empty `wr` keeps the page from adding its own resource list.
             var la = a
-            if a["kind"] as? String == "network", a["id"] == nil, let t = tabs[try resolve(a)], let wr = ext.requests(t.pos) {
-                la["wr"] = wr
-            }
-            return [.text(try page("logs", la, ["kind", "level", "new", "pattern", "id", "limit", "clear", "wr"]))]
+            la["wr"] = [String]()
+            let v = try page("logs", la, keys)
+            let from = a["new"] as? Bool == true ? Tools.netStart(wr, seen: netSeen[id]) : 0
+            netSeen[id] = (wr.count, wr.last ?? "")
+            return [.text(Tools.mergeNet(wr, from: from, page: v, pattern: a["pattern"] as? String,
+                                         limit: a["limit"] as? Int ?? 30, isNew: a["new"] as? Bool == true))]
         default: throw ToolError("Unknown tool \(name)")
         }
+    }
+
+    /// Per tab, how much of the extension's request list `logs --net` has shown.
+    private var netSeen: [Int: (count: Int, last: String)] = [:]
+
+    /// Where `--new` picks up in the tab's request list: after the line last shown. The list is a
+    /// ring (and restarts with each page), so a line that moved is found again; one that is gone
+    /// means everything is new.
+    static func netStart(_ all: [String], seen: (count: Int, last: String)?) -> Int {
+        guard let seen, seen.count > 0 else { return 0 }
+        if seen.count <= all.count, all[seen.count - 1] == seen.last { return seen.count }
+        return all.lastIndex(of: seen.last).map { $0 + 1 } ?? 0
+    }
+
+    /// `logs --net`: the extension's request lines from `from` on (fetch/XHR are the page's own
+    /// lines; images, scripts and styles only with a pattern), then the page's lines.
+    static func mergeNet(_ wr: [String], from: Int, page: String, pattern: String?, limit: Int, isNew: Bool) -> String {
+        let quiet: Set = ["img", "css", "link", "script", "font", "video", "audio", "image", "icon", "stylesheet", "media"]
+        let re = pattern.flatMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+        func hit(_ l: String) -> Bool {
+            guard let pattern else { return true }
+            if let re { return re.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) != nil }
+            return l.lowercased().contains(pattern.lowercased())
+        }
+        func cut(_ l: String) -> String {
+            let s = l.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return s.count > 180 ? s.prefix(179) + "…" : s
+        }
+        var hidden = 0
+        var lines: [String] = []
+        for l in wr.dropFirst(from) {
+            let type = String(l.prefix { $0 != " " })
+            if ["xmlhttprequest", "fetch", "ping", "beacon"].contains(type) { continue }
+            if pattern == nil, quiet.contains(type) { hidden += 1; continue }
+            if hit(l) { lines.append(cut(l)) }
+        }
+        var tail: [String] = []
+        for l in page.split(separator: "\n").map(String.init) where l != "(nothing new)" && l != "(no entries)" {
+            if l.hasPrefix("(this page was loaded before") { tail.append(l) } else { lines.append(l) }
+        }
+        let n = limit > 0 ? limit : 30
+        let body = (Array(lines.suffix(n)) + tail).joined(separator: "\n")
+        return (hidden > 0 ? "(\(hidden) images/scripts/styles hidden; pass -p to include them)\n" : "")
+            + (body.isEmpty ? (isNew ? "(nothing new)" : "(no entries)") : body)
+    }
+
+    /// `record --stop` as commands the user may paste into a shell. The list comes from the
+    /// page's world, which can edit it, so only the exact forms the recorder writes pass, each
+    /// value re-quoted here. Parsing stops at the first line that is anything else.
+    static func recordLines(_ raw: String) -> (text: String, dropped: Int) {
+        let header = "# replay: export SAFARI_TAB=<tab>; run each line"
+        enum Tok: Equatable { case word(String), quoted(String), password }
+        let c = Array(raw.unicodeScalars)
+        var i = 0
+        func ends(_ k: Int) -> Bool { k >= c.count || c[k] == " " || c[k] == "\n" }
+        func at(_ k: Int, _ w: String) -> Bool {
+            let u = Array(w.unicodeScalars)
+            return k + u.count <= c.count && Array(c[k..<k + u.count]) == u
+        }
+        /// One shell word at `i`; nil when it is not a form the recorder writes.
+        func token() -> Tok? {
+            if c[i] == "'" {
+                var v = String.UnicodeScalarView()
+                i += 1
+                while true {
+                    guard i < c.count else { return nil }
+                    if c[i] == "\0" { return nil }
+                    if c[i] != "'" { v.append(c[i]); i += 1; continue }
+                    if at(i, "'\\''") { v.append("'"); i += 4; continue }
+                    i += 1
+                    return ends(i) ? .quoted(String(v)) : nil
+                }
+            }
+            if at(i, "\"$PASSWORD\"") {
+                i += 11
+                return ends(i) ? .password : nil
+            }
+            var w = ""
+            while i < c.count, c[i].isASCII, c[i].properties.isAlphabetic || ("0"..."9").contains(c[i]) || c[i] == "-" {
+                w.unicodeScalars.append(c[i])
+                i += 1
+            }
+            return !w.isEmpty && ends(i) ? .word(w) : nil
+        }
+        // Single quotes keep everything literal; \u{1E} would make a line of the value a note.
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "\u{1E}", with: "").replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        func command(_ t: [Tok]) -> String? {
+            let sel = Tok.word("--sel")
+            switch (t.first, t.count) {
+            case (.word("go"), 2):
+                if case .quoted(let u) = t[1] { return "go " + q(u) }
+            case (.word("click"), 3), (.word("dblclick"), 3):
+                if case .word(let v) = t[0], t[1] == sel, case .quoted(let s) = t[2] { return "\(v) --sel " + q(s) }
+            case (.word("select"), 4):
+                if t[1] == sel, case .quoted(let s) = t[2], case .quoted(let o) = t[3] { return "select --sel \(q(s)) \(q(o))" }
+            case (.word("fill"), 4):
+                guard t[1] == sel, case .quoted(let s) = t[2] else { return nil }
+                if t[3] == .password { return "fill --sel \(q(s)) \"$PASSWORD\"" }
+                if case .quoted(let v) = t[3] { return "fill --sel \(q(s)) \(q(v))" }
+            case (.word("key"), 4):
+                if t[1] == .word("Enter"), t[2] == sel, case .quoted(let s) = t[3] { return "key Enter --sel " + q(s) }
+            case (.word("key"), 2):
+                if t[1] == .word("Escape") { return "key Escape" }
+            default: break
+            }
+            return nil
+        }
+        var out = [header]
+        var bad = false
+        while i < c.count {
+            if c[i] == "\n" { i += 1; continue }
+            if c[i] == "#" {
+                var l = String.UnicodeScalarView()
+                while i < c.count, c[i] != "\n" {
+                    if c[i].value >= 0x20, c[i].value != 0x7F { l.append(c[i]) }
+                    i += 1
+                }
+                if String(l) != header { out.append(String(l)) }
+                continue
+            }
+            let start = i
+            var toks: [Tok] = []
+            var ok = at(i, "safari ")
+            if ok { i += 7 }
+            while ok, i < c.count, c[i] != "\n" {
+                if c[i] == " " { i += 1; continue }
+                if let t = token() { toks.append(t) } else { ok = false }
+            }
+            guard ok, let line = command(toks) else { i = start; bad = true; break }
+            out.append("safari " + line)
+        }
+        var dropped = 0
+        if bad { dropped = String(String.UnicodeScalarView(c[i...])).split(separator: "\n").count }
+        let note = dropped > 0 ? "\n\u{1E}\(dropped) recorded line\(dropped == 1 ? " was" : "s were") not safari commands and left out" : ""
+        return (out.joined(separator: "\n") + note, dropped)
     }
 
     // MARK: tab tracking
@@ -267,17 +411,21 @@ final class Tools {
             if v.count == 3, let id = v[0] as? Int, let u = v[1] as? String, let h = v[2] as? String { restored.append((id, u, h)) }
         }
         opened.formUnion(j["o"] as? [Int] ?? [])
+        shown.formUnion(j["s"] as? [Int] ?? [])
     }
 
     private func saveState() {
-        let h = tabs.values.compactMap { t in t.handle.map { [t.id, t.url, $0] as [Any] } }
-        let s = jsonString(["h": h, "o": opened.filter { tabs[$0] != nil }.sorted()])
+        // A private tab's address stays off the disk.
+        let h = tabs.values.compactMap { t in t.handle.map { [t.id, t.priv ? "" : t.url, $0] as [Any] } }
+        let s = jsonString(["h": h, "o": opened.filter { tabs[$0] != nil }.sorted(), "s": shown.filter { tabs[$0] != nil }.sorted()])
         guard s != savedState else { return }
         savedState = s
         try? s.write(toFile: statePath, atomically: true, encoding: .utf8)
     }
 
-    private func sync() throws {
+    /// With `seen` false the fresh addresses and titles do not count as read by this call, so a
+    /// `--json` reply does not gain `url`/`title` from a check made only to confirm positions.
+    private func sync(seen: Bool = true) throws {
         loadRestored()
         let list = try safari.listTabs()
         var result: [Int: Tab] = [:]
@@ -307,7 +455,7 @@ final class Tools {
             for old in looseOld {
                 for li in list.indices where slot[li] == nil {
                     if probed[li] == nil {
-                        probed[li] = (try? safari.js(list[li].ref, "window.__smcp?__smcp.h||'':''", Expect(count: -1, url: nil)))?.result ?? ""
+                        probed[li] = (try? safari.js(list[li].ref, "window.__smcp?__smcp.h||'':''", Expect(count: -1, url: nil, xid: list[li].xid)))?.result ?? ""
                     }
                     if probed[li] == old.handle { assign(old, li); break }
                 }
@@ -315,8 +463,11 @@ final class Tools {
         }
         for li in list.indices where slot[li] == nil {
             var id = nextTab, handle: String?
-            let cands = restored.indices.filter { result[restored[$0].id] == nil && sameHost(restored[$0].url, list[li].url) }
-            if !cands.isEmpty, let h = (try? safari.js(list[li].ref, "window.__smcp?__smcp.h||'':''", Expect(count: -1, url: nil)))??.result,
+            // A private tab is saved without its address, so it can only match a private tab.
+            let cands = restored.indices.filter { k in
+                result[restored[k].id] == nil && (restored[k].url.isEmpty ? list[li].priv : sameHost(restored[k].url, list[li].url))
+            }
+            if !cands.isEmpty, let h = (try? safari.js(list[li].ref, "window.__smcp?__smcp.h||'':''", Expect(count: -1, url: nil, xid: list[li].xid)))??.result,
                !h.isEmpty, let k = cands.first(where: { restored[$0].handle == h }) {
                 id = restored[k].id
                 handle = h
@@ -334,8 +485,10 @@ final class Tools {
         for (k, t) in result where !t.priv && pw.contains(t.pos.wid) { result[k]?.priv = true }
         tabs = result
         order = slot.compactMap { $0 }
-        seenURL.formUnion(result.keys)
-        seenTitle.formUnion(result.keys)
+        if seen {
+            seenURL.formUnion(result.keys)
+            seenTitle.formUnion(result.keys)
+        }
         counts = [:]
         for t in list { counts[t.ref.wid, default: 0] += 1 }
         synced = true
@@ -364,7 +517,7 @@ final class Tools {
             if (try? guardedOp(id, { try safari.close($0, $1) })) != nil {
                 tabs[id] = nil
                 opened.remove(id)
-                closed.append("t\(id) \(t.url)")
+                closed.append(t.priv ? "t\(id) (private)" : "t\(id) \(t.url)")  // goes to daemon.log
                 if current == id { current = nil; defaultLost = true }
             }
         }
@@ -380,7 +533,8 @@ final class Tools {
                 throw ToolError("Bad tab id \(s); use an id from `safari tabs`, like t3.")
             }
             callTab = id
-            if tabs[id]?.xid == nil { try sync() }  // unknown, or unconfirmed since a reconnect
+            if tabs[id]?.xid == nil { try sync(); relisted = true }  // unknown, or unconfirmed since a reconnect
+            else { try relistOnce() }
             guard tabs[id] != nil else {
                 // Never let later calls without a tab fall back to the user's visible tab instead.
                 if current == nil { defaultLost = true }
@@ -395,8 +549,8 @@ final class Tools {
             throw ToolError("Several tabs opened here are open (\(opened.sorted().map { "t\($0)" }.joined(separator: ", "))); put the tab id first: safari t3 <verb> (or set SAFARI_TAB=t3).")
         }
         if let c = current {
-            if tabs[c] != nil, tabs[c]?.xid == nil { try sync() }
             callTab = c
+            if tabs[c] != nil, tabs[c]?.xid == nil { try sync(); relisted = true } else { try relistOnce() }
             guard tabs[c] != nil else { throw gone(c) }
             return c
         }
@@ -409,7 +563,18 @@ final class Tools {
     }
 
     private func expect(_ t: Tab, url: Bool = true) -> Expect {
-        Expect(count: counts[t.pos.wid] ?? -1, url: url ? t.url : nil)
+        Expect(count: counts[t.pos.wid] ?? -1, url: url ? t.url : nil, xid: t.xid)
+    }
+
+    /// Set once this command has re-read Safari's tabs.
+    private var relisted = false
+
+    /// An extension without the tab-id check acts on whatever is at the position, so positions
+    /// are re-read once per command. This only narrows the window to milliseconds.
+    private func relistOnce() throws {
+        guard !ext.checksXid, !relisted else { return }
+        relisted = true
+        try sync(seen: false)
     }
 
     /// The tab as it is now. Reading `safari` first lets a reconnect (which re-syncs) happen
@@ -425,6 +590,7 @@ final class Tools {
     /// in which case positions are re-read and the call retried.
     private func guardedOp(_ id: Int, _ op: (TabRef, Expect) throws -> Bool) throws {
         for _ in 0..<3 {
+            if !ext.checksXid { try sync(seen: false) }
             let t = try live(id)
             if try op(t.pos, expect(t)) { return }
             try sync()
@@ -437,6 +603,7 @@ final class Tools {
         for _ in 0..<3 {
             let t = try live(id)
             if let r = try safari.js(t.pos, code, expect(t)) {
+                blocked.remove(id)  // the page answered, so no native dialog is holding it
                 verifiedURL = t.url
                 tabs[id]?.url = r.url
                 seenURL.insert(id)
@@ -540,8 +707,14 @@ final class Tools {
         let id = try resolve(a)
         var o = pick(a, keys)
         o["op"] = op
+        // Valid on one origin only: the agent checks it in the step that acts, and one from
+        // before this check does not acknowledge it.
+        let origin = a["origin"] as? String
+        if let origin { o["o"] = origin }
         let frame = try frameOf(&o, id)
-        var v = try inFrame(frame) { try agentCall(id, o)["v"] as? String ?? "" }
+        let env = try inFrame(frame) { try agentCall(id, o) }
+        if origin != nil, env["oo"] == nil { throw ToolError("this tab carries an older page agent; reload the tab and retry") }
+        var v = env["v"] as? String ?? ""
         if op == "read", frame == 0, a["ref"] == nil, a["selector"] == nil { v += frameBlocks(id, o) }
         return v
     }
@@ -746,7 +919,7 @@ final class Tools {
         if stuck { note = " (no navigation happened)" }
         else if last.ready == "old" && !inPage { note = " (the new page has not arrived yet)" }
         else if last.ready != "complete" && last.ready != "old" { note = " (still loading)" }
-        let status = last.status != 0 ? last.status : tabs[id].map { safari.status($0.pos) } ?? 0
+        let status = last.status != 0 ? last.status : tabs[id].map { safari.status($0.pos, xid: $0.xid) } ?? 0
         if status >= 400 { note += " (HTTP \(status))" }
         return ((last.title.isEmpty ? "" : clip(last.title, 80) + " | ") + clip(last.url, 200) + note, stuck, status)
     }
@@ -793,8 +966,20 @@ final class Tools {
             // Prefer the current tab's window, but never mix private and normal tabs in one window.
             let cands = ([current].compactMap { $0 } + order).compactMap { tabs[$0] }.filter { $0.priv == priv }
             let pos: (ref: TabRef, xid: Int?)
+            // A tab for a private window opens blank and gets its URL only once it is known to be
+            // private: if the window is gone, `newtab` falls back to a normal one.
+            var loadLater = false
             if !priv, a["window"] as? Bool == true {
                 pos = try safari.newTab(in: nil, url: url)
+            } else if priv, let wid = cands.first?.pos.wid {
+                let p = try safari.newTab(in: wid, url: "")
+                if p.ref.wid == wid {
+                    pos = p
+                    loadLater = !url.isEmpty
+                } else {
+                    _ = try? safari.close(p.ref, Expect(count: 1, url: nil, xid: p.xid))
+                    pos = try openPrivateWindow(url)
+                }
             } else if let wid = cands.first?.pos.wid {
                 pos = try safari.newTab(in: wid, url: url)
             } else if priv {
@@ -803,8 +988,14 @@ final class Tools {
                 pos = try safari.newTab(in: nil, url: url)
             }
             try sync()
-            guard let id = (tabs.values.first { pos.xid != nil && $0.xid == pos.xid } ?? tabs.values.first { $0.pos == pos.ref })?.id else { throw ToolError("Opened a tab but lost track of it; run `safari tabs`.") }
-            if priv { tabs[id]?.priv = true }
+            // By Safari's tab id when it gave one: a position may already hold another tab.
+            guard let id = (pos.xid != nil ? tabs.values.first { $0.xid == pos.xid } : tabs.values.first { $0.pos == pos.ref })?.id else { throw ToolError("Opened a tab but lost track of it; run `safari tabs`.") }
+            if priv, tabs[id]?.priv != true {
+                if let t = tabs[id] { _ = try? safari.close(t.pos, expect(t, url: false)) }
+                try? sync()
+                throw ToolError("Safari did not open the tab in a private window; closed it" + (loadLater ? ", nothing was loaded." : "."))
+            }
+            if loadLater { try guardedOp(id) { try safari.setURL($0, url, $1) } }
             current = id
             callTab = id
             defaultLost = false
@@ -981,6 +1172,7 @@ final class Tools {
     /// tab's page keeps its copy only until its lease ends or we contact it again: then no
     /// tag names it and main.js drops it.
     private func pruneRoutes(send: Bool = true) {
+        netSeen = netSeen.filter { tabs[$0.key] != nil }
         let dead = Set(routes.keys).union(routeTag.keys).union(routeCopies.keys).union(routeSeen.keys).filter { tabs[$0] == nil }
         guard !dead.isEmpty else { return }
         for id in dead {
@@ -1215,9 +1407,9 @@ final class Tools {
                 guard let t = tabs[id] else { continue }
                 // Only where Safari's tab id confirms the position: a main.js call arms dialog
                 // answering in the page it reaches, which must never be another tab.
-                guard let pos = t.xid.flatMap({ at[$0] }) else { continue }
+                guard let x = t.xid, let pos = at[x] else { continue }
                 func run(_ code: String) -> String? {
-                    (try? bridge.call("run", ["w": pos.w, "i": pos.i, "n": -1, "u": "*", "code": code], timeout: left()))?["ok"] as? String
+                    (try? bridge.call("run", ["w": pos.w, "i": pos.i, "n": -1, "u": "*", "x": x, "code": code], timeout: left()))?["ok"] as? String
                 }
                 guard let r = run(Tools.mainCall("rchk", ["", session + "."])) else { continue }
                 if r.hasPrefix("{\"v\"") { cleared += 1 }
@@ -1238,7 +1430,10 @@ final class Tools {
         var reply: [String: Any]?
         var tries = 0
         while reply == nil {
-            guard let t = tabs[id] else { throw gone(id) }
+            let t = try live(id)
+            // `expect` carries this exact URL, so the extension checks the origin as it acts.
+            if let want = a["origin"] as? String, let on = Tools.origin(t.url), on != want { throw ToolError("the tab is on \(on), not \(want)") }
+            if a["origin"] != nil, Tools.origin(t.url) == nil { throw ToolError("state needs an http(s) page in the tab") }
             let r = try ext.cookies(t.pos, expect(t), m)
             if r["no"] != nil { break }  // a private tab whose cookie store Safari does not name
             if r["stale"] == nil { reply = r; break }
@@ -1346,8 +1541,9 @@ final class Tools {
         }
         for _ in 0..<30 {
             usleep(100_000)
-            if let t = try safari.listTabs().first(where: { !before.contains($0.ref.wid) }) {
-                if !url.isEmpty { _ = try safari.setURL(t.ref, url, Expect(count: -1, url: nil)) }
+            // A new window that is not private is someone else's: it never gets the URL.
+            if let t = try safari.listTabs().first(where: { !before.contains($0.ref.wid) && $0.priv }) {
+                if !url.isEmpty { _ = try safari.setURL(t.ref, url, Expect(count: -1, url: nil, xid: t.xid)) }
                 return (t.ref, t.xid)
             }
         }
@@ -1503,7 +1699,9 @@ final class Tools {
         var changed = true
         for wait: useconds_t in twice ? [120_000, 250_000] : [120_000] {
             usleep(wait)
-            guard let s = peek(id) else { let w = waitLoad(id, marked: false, from: href, timeout: 10); return .navigated(w.text, w.status) }
+            // A failed peek can just mean the window's tab count changed (poll has re-synced): look
+            // again before calling it a navigation.
+            guard let s = peek(id) ?? peek(id) else { let w = waitLoad(id, marked: false, from: href, timeout: 10); return .navigated(w.text, w.status) }
             if s.url != href || s.ready == "leaving" || (wasReady && s.ready != "complete") {
                 let w = waitLoad(id, marked: false, from: href, timeout: 10)
                 return .navigated(w.text, w.status)
@@ -1670,11 +1868,11 @@ final class Tools {
     }
 
     /// Answers a dialog Safari shows natively, via Accessibility. Only tried when the tab's last
-    /// call timed out or the visible tab shows one; otherwise act dialog sets the agent's answer.
+    /// call timed out (walking AX wakes the page); otherwise act dialog sets the agent's answer.
     private func nativeDialog(_ id: Int, _ answer: String) throws -> String? {
+        guard blocked.contains(id) else { return nil }
         guard Input.trusted(prompt: false), let t = tabs[id] else {
-            if blocked.contains(id) { throw ToolError("Answering this dialog needs Accessibility permission for the app running safari (your terminal) (System Settings > Privacy & Security > Accessibility), or answer it in Safari.") }
-            return nil
+            throw ToolError("Answering this dialog needs Accessibility permission for the app running safari (your terminal) (System Settings > Privacy & Security > Accessibility), or answer it in Safari.")
         }
         if t.visible {
             if let msg = Capture.dialog(wid: cg(t.pos.wid), answer: answer) {
@@ -1683,7 +1881,6 @@ final class Tools {
             }
             return nil
         }
-        guard blocked.contains(id) else { return nil }
         // Safari only shows a background tab's dialog once the tab is selected.
         let back = tabs.values.first { $0.pos.wid == t.pos.wid && $0.visible }
         try guardedOp(id) { try safari.select($0, $1) }
@@ -1774,17 +1971,34 @@ final class Tools {
         if let cover = g["cover"] as? String, ["click", "dblclick", "rclick", "type", "fill"].contains(action) {
             throw ToolError("\(g["d"] as? String ?? "target") is covered by \(cover) at its centre; not clicking. Close what covers it, or use --xy.")
         }
-        let view = try Capture.viewport(wid: wid, iw: iw, ih: ih).rect
-        let z = iw > 0 ? Double(view.width) / iw : 1
+        // The on-screen point is worked out only for an event that needs one: the exact viewport
+        // can walk Accessibility, so keyboard-only input and untargeted scrolls never reach it.
+        let hasTarget = g["x"] is Double && g["y"] is Double
         var point: CGPoint?
-        if let x = g["x"] as? Double, let y = g["y"] as? Double {
-            point = CGPoint(x: Double(view.minX) + x * z, y: Double(view.minY) + y * z)
-        }
         func needPoint() throws -> CGPoint {
-            guard let point else { throw ToolError("pass a ref or --xy x,y") }
-            return point
+            if let point { return point }
+            guard let x = g["x"] as? Double, let y = g["y"] as? Double else { throw ToolError("pass a ref or --xy x,y") }
+            let view = try Capture.viewport(wid: wid, iw: iw, ih: ih, exact: true).rect
+            let z = iw > 0 ? Double(view.width) / iw : 1
+            let p = CGPoint(x: Double(view.minX) + x * z, y: Double(view.minY) + y * z)
+            point = p
+            return p
         }
         let text = a["text"] as? String ?? ""
+        // Real input lands on whatever is in front: stop if that stops being this tab's window
+        // (the user switched app, window or tab). Safari may still be coming forward at first.
+        func inFront(wait: Bool = false) throws {
+            var tries = 0
+            while !Capture.isFront(wid) {
+                guard wait, tries < 15 else { throw ToolError("Safari's window is no longer in front, so no more input was sent. Retry, or drop --os.") }
+                usleep(100_000)
+                tries += 1
+            }
+            try sync(seen: false)
+            guard let t = tabs[id], t.visible, t.pos.wid == w else { throw ToolError("t\(id) is no longer the visible tab, so no more input was sent. Retry, or drop --os.") }
+        }
+        guard wid > 0 else { throw ToolError("Safari window not found; run `safari tabs`.") }
+        try inFront(wait: true)
 
         switch action {
         case "click": Input.click(try needPoint())
@@ -1792,19 +2006,24 @@ final class Tools {
         case "dblclick": Input.click(try needPoint(), count: 2)
         case "hover": Input.move(try needPoint())
         case "type", "fill":
-            if point == nil, g["ed"] == nil { throw ToolError("nothing is focused; pass a ref") }
+            if !hasTarget, g["ed"] == nil { throw ToolError("nothing is focused; pass a ref") }
             // A click would drop the caret or selection already in the focused field.
-            if let point, action == "fill" || g["fo"] == nil { Input.click(point); usleep(200_000) }
-            if action == "fill" { try Input.key("cmd+a") }
-            Input.type(text)
-            if a["submit"] != nil { usleep(50_000); try Input.key("return") }
+            if hasTarget, action == "fill" || g["fo"] == nil { Input.click(try needPoint()); usleep(200_000) }
+            if action == "fill" { try inFront(); try Input.key("cmd+a") }
+            try Input.type(text) { try inFront() }
+            if a["submit"] != nil { usleep(50_000); try inFront(); try Input.key("return") }
         case "key":
             guard let k = a["key"] as? String else { throw ToolError("key required") }
-            if let point, g["fo"] == nil { Input.click(point); usleep(200_000) }
+            if hasTarget, g["fo"] == nil { Input.click(try needPoint()); usleep(200_000); try inFront() }
             try Input.key(k)
         case "scroll":
             let dy = (a["dy"] as? Double).map { Int($0) } ?? Int(ih * 0.8)
-            Input.scroll(at: point ?? CGPoint(x: view.midX, y: view.midY), dy: dy)
+            if hasTarget {
+                Input.scroll(at: try needPoint(), dy: dy)
+            } else {
+                let view = try Capture.viewport(wid: wid, iw: iw, ih: ih).rect
+                Input.scroll(at: CGPoint(x: view.midX, y: view.midY), dy: dy)
+            }
         default:
             throw ToolError("\(action) has no os mode; drop --os.")
         }
@@ -1974,8 +2193,11 @@ final class Tools {
         if a["full"] as? Bool == true { return try fullShot(id, w, iw: iw, ih: ih, maxWidth: maxWidth) }
 
         // The extension captures the visible tab itself: no Screen Recording permission needed.
-        if let jpeg = safari.capture(w), let shot = Capture.recode(jpeg, viewport: CGSize(width: iw, height: ih), region: region, maxWidth: maxWidth) {
-            return [.image(shot.data), .text(shotNote(shot.width, shot.height, k: shot.k, region: region))]
+        if let jpeg = safari.capture(w) {
+            try stillShown(id, w)
+            if let shot = Capture.recode(jpeg, viewport: CGSize(width: iw, height: ih), region: region, maxWidth: maxWidth) {
+                return [.image(shot.data), .text(shotNote(shot.width, shot.height, k: shot.k, region: region))]
+            }
         }
 
         let wid = cg(w)
@@ -2009,12 +2231,21 @@ final class Tools {
             shot = try Capture.jpeg(wid: wid, bounds: bounds, crop: crop, maxWidth: maxWidth)
             raised = true
         }
+        try stillShown(id, w)
 
         // Tell the model how image pixels map to the viewport px that act expects.
         let k = Double(crop.width) / z / Double(shot.width)
         var note = shotNote(shot.width, shot.height, k: k, region: origin.x != 0 || origin.y != 0 ? [origin.x, origin.y] : nil)
         if raised { note += "; Safari was brought forward briefly to capture" }
+        if !Capture.plainViewport(window: bounds.size, iw: iw, ih: ih) { note += "; sidebar, zoom or docked panel: the crop may include browser chrome" }
         return [.image(shot.data), .text(note)]
+    }
+
+    /// A capture takes whatever the window shows: if the tab is no longer the one on show, the
+    /// image may be of another tab (the user's) and is thrown away.
+    private func stillShown(_ id: Int, _ w: Int) throws {
+        try sync(seen: false)
+        guard let t = tabs[id], t.visible, t.pos.wid == w else { throw ToolError("the tab was switched away during capture") }
     }
 
     /// The whole page: scroll one viewport at a time, capture each, and stack them. Fixed and
@@ -2045,6 +2276,7 @@ final class Tools {
                 let (view, bounds) = try Capture.viewport(wid: wid, iw: iw, ih: ih)
                 data = try Capture.jpeg(wid: wid, bounds: bounds, crop: view, maxWidth: 10000).data
             }
+            try stillShown(id, w)
             guard let d = data, let src = CGImageSourceCreateWithData(d as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
                 throw ToolError("The screenshot failed.")
             }

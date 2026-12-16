@@ -65,7 +65,7 @@ enum Crawl {
                     let list = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [[String: Any]] ?? []
                     total = list.count
                     for o in list {
-                        let k = (o["id"] as? String).map { "id:" + $0 } ?? jsonString(o)
+                        let k = (o["id"] as? String).flatMap { $0.isEmpty ? nil : "id:" + $0 } ?? jsonString(o)
                         if seen.insert(k).inserted { objs.append(o); added += 1 }
                     }
                 } else {

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// `safari --selftest`: checks the pure functions, with no Safari, daemon, network or files.
@@ -158,6 +159,52 @@ enum SelfTest {
         eq("envelope rows", Out.envelope(["ok": true, "rows": [["a": "1"]], "pages": 2]), #"{"ok":true,"rows":[{"a":"1"}],"pages":2}"#)
         eq("envelope error", Out.envelope(["error": "Tab t9 is gone", "ok": false, "kind": "gone", "tab": "t9"]),
            #"{"ok":false,"kind":"gone","error":"Tab t9 is gone","tab":"t9"}"#)
+
+        let win = CGSize(width: 1200, height: 800)
+        eq("plain viewport", Capture.plainViewport(window: win, iw: 1200, ih: 720), true)
+        eq("sidebar or zoom is not plain", Capture.plainViewport(window: win, iw: 960, ih: 720), false)
+        eq("zoomed out is not plain", Capture.plainViewport(window: win, iw: 1500, ih: 900), false)
+        eq("docked inspector is not plain", Capture.plainViewport(window: win, iw: 1200, ih: 400), false)
+
+        // Capture.frontWindow: the first visible normal window, front to back.
+        let layer = kCGWindowLayer as String, num = kCGWindowNumber as String, alpha = kCGWindowAlpha as String
+        eq("front skips the menu bar layer", Capture.frontWindow(in: [[layer: 24, num: 1], [layer: 0, num: 2], [layer: 0, num: 3]]), Optional(2))
+        eq("front skips an invisible window", Capture.frontWindow(in: [[layer: 0, num: 1, alpha: 0.0], [layer: 0, num: 2, alpha: 1.0]]), Optional(2))
+        eq("no front window", Capture.frontWindow(in: []), Int?.none)
+
+        // Tools.recordLines: only the forms the recorder writes survive, re-quoted.
+        let head = "# replay: export SAFARI_TAB=<tab>; run each line"
+        let good = ["safari go 'https://a.b/?q=1'", "safari click --sel 'a[href=\"/x\"]'", "safari dblclick --sel '#d'", "safari select --sel '#s' 'Large'",
+                    "safari fill --sel '#n' 'it'\\''s'", "safari fill --sel '#p' \"$PASSWORD\"", "safari key Enter --sel '#n'", "safari key Escape", "# → https://a.b/next"]
+        eq("record: every form round-trips", Tools.recordLines(([head] + good).joined(separator: "\n")).text, ([head] + good).joined(separator: "\n"))
+        let multi = "safari fill --sel '#t' 'line one\nline two'"
+        eq("record: a quoted newline stays in its value", Tools.recordLines(head + "\n" + multi).text, head + "\n" + multi)
+        for (n, l) in [("a second command", "safari click --sel 'a'; rm -rf ~"), ("command substitution", "safari go 'x'$(id)"), ("backticks", "safari go `id`"),
+                       ("another program", "rm -rf ~"), ("an unknown verb", "safari js 'x'"), ("an unclosed quote", "safari go 'x"), ("a NUL", "safari go 'a\0b'")] {
+            let r = Tools.recordLines(head + "\nsafari key Escape\n" + l + "\nsafari key Escape")
+            eq("record drops \(n)", r.dropped, 2)
+            eq("record keeps what came before \(n)", Client.split(r.text).data, head + "\nsafari key Escape")
+            eq("record notes \(n)", Client.split(r.text).notes.count, 1)
+        }
+        eq("record: a comment loses control characters", Tools.recordLines("# a\u{1B}[2J\u{1E}b").text, head + "\n# a[2Jb")
+        eq("record: a value cannot forge a note", Client.split(Tools.recordLines("safari fill --sel '#t' 'a\n\u{1E}b'").text).notes, [])
+
+        // Tools.netStart: --new picks up after the last line shown, through a ring shift.
+        eq("net: first call starts at 0", Tools.netStart(["a", "b"], seen: nil), 0)
+        eq("net: appended lines", Tools.netStart(["a", "b", "c"], seen: (2, "b")), 2)
+        eq("net: same line twice is new", Tools.netStart(["a", "a"], seen: (1, "a")), 1)
+        eq("net: after a ring shift", Tools.netStart(["b", "c", "d"], seen: (3, "c")), 2)
+        eq("net: a new page starts over", Tools.netStart(["x"], seen: (3, "c")), 0)
+
+        // Tools.mergeNet: browser lines first, page lines after, static types hidden without -p.
+        let wr = ["script 200 http://a/x.js 5ms", "document 200 http://a/ 9ms", "xmlhttprequest 200 http://a/api 3ms"]
+        eq("net merge hides static, drops fetch", Tools.mergeNet(wr, from: 0, page: "n1 GET 200 api 3ms", pattern: nil, limit: 30, isNew: false),
+           "(1 images/scripts/styles hidden; pass -p to include them)\ndocument 200 http://a/ 9ms\nn1 GET 200 api 3ms")
+        eq("net merge with a pattern", Tools.mergeNet(wr, from: 0, page: "(no entries)", pattern: "X\\.JS", limit: 30, isNew: false), "script 200 http://a/x.js 5ms")
+        eq("net merge: nothing new", Tools.mergeNet(wr, from: 3, page: "(nothing new)", pattern: nil, limit: 30, isNew: true), "(nothing new)")
+        eq("net merge keeps the last lines", Tools.mergeNet(wr, from: 1, page: "n1\nn2", pattern: nil, limit: 2, isNew: false), "n1\nn2")
+        eq("net merge: the reload hint stays last", Tools.mergeNet(wr, from: 1, page: "(this page was loaded before x)", pattern: nil, limit: 30, isNew: false),
+           "document 200 http://a/ 9ms\n(this page was loaded before x)")
 
         print("selftest: \(total) checks, \(failed) failed")
         return failed == 0 ? 0 : 1

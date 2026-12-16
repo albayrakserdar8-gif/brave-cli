@@ -81,7 +81,7 @@ Safari does not let extensions into `file://` pages, so safari refuses them; ser
 |---|---|---|
 | Safari extension, on every website | Everything | Required |
 | Screen Recording | `shot` of a tab that is not on screen | Only then |
-| Accessibility | `--os`, native dialogs, exact screenshot cropping, opening a private window | Optional |
+| Accessibility | `--os`, native dialogs, opening a private window | Optional |
 
 These go to the app that runs the agent (your terminal). Automation and "Allow JavaScript from Apple Events" are no longer used.
 
@@ -121,7 +121,7 @@ Just ask the agent:
 
 Results go to stdout; errors to stderr with exit status 1 (2 for wrong usage). Long results are capped (`--max N`, `--max 0` for all); notes such as `… N more chars; --offset K` and row counts go to stderr, so piped data stays clean. When stderr and stdout are the same pipe (agent harnesses that run commands from a script), the notes come after the data, marked `note: `. `-o FILE` writes the whole result of `read`, `text`, `links`, `table` and `js` to a file.
 
-`--json` works with every verb: one JSON object on stdout and nothing on stderr, with the same exit status. It holds `ok`, the tab id, its `url` (`title` mainly after a call that loaded a page, `nav` when one did), the `text` and the `notes`; on failure `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `dialog`, `usage` or `error`) and `error`. `table` and `crawl` put their rows in `rows`. This changed in November 2026: `table --json` and `crawl --json` used to print a bare array, so `jq '.[]'` becomes `jq '.rows[]'` (with `-o FILE` the file still holds the array).
+`--json` works with every verb: one JSON object on stdout and nothing on stderr, with the same exit status. It holds `ok`, the tab id, its `url` (`title` mainly after a call that loaded a page, `nav` when one did), the `text` and the `notes`; on failure `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `usage` or `error`) and `error`. `table` and `crawl` put their rows in `rows`. This changed in November 2026: `table --json` and `crawl --json` used to print a bare array, so `jq '.[]'` becomes `jq '.rows[]'` (with `-o FILE` the file still holds the array).
 
 How it behaves:
 
@@ -204,10 +204,14 @@ This was tested on one Mac (macOS 27), not across a wide range of sites.
 - Some sites ignore in-page events, and `hover` only emulates readable CSS `:hover` rules. Use `--os` there.
 - `--os` keys follow the keyboard layout (character keys are looked up on the current layout), so `cmd+i` works on Turkish Q as well as on AZERTY; `key A` types an upper-case A.
 - On sites with strict CSP (GitHub, Gmail), the extension runs `js` in an isolated context: it sees the DOM but not the page's JavaScript variables.
-- Dialogs during the first load of a site safari has not touched yet are Safari's own and block calls for 20 s (answerable with `dialog`, via Accessibility).
+- `--os` clicks assume all browser chrome is above the page. With a toolbar or panel below it, a click can land off target.
+- `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture.
+- Dialogs during the first load of a site safari has not touched yet are Safari's own and block calls for 20 s. `dialog` answers them via Accessibility, but only after a call has timed out on that tab, so one on a visible tab can cost one 20 s wait first.
+- Until the extension is rebuilt with `Extension/build.sh`, the tab check is not atomic (positions are re-read just before acting, and `safari status` says so), and a custom prompt answer still reaches cross-origin frames. After the rebuild, such an answer reaches only same-origin frames; use a frame ref for the others.
+- XHR routes do not delete request headers or override response headers.
 - Agents share one daemon, so they must put the tab id first (or set `SAFARI_TAB`) once more than one new tab is open.
 - A plain `route` covers only the tab's own fetch/XHR, intercepted in the page (mocked ones never reach the network; Workers, `sendBeacon` and `EventSource` are not covered). Scripts, styles, images, frames and pages need `--global`: Safari's network rules ignore their tab filter, and its request events do not reliably say which tab asked, so they apply to every tab, the user's too, until `unroute`, the routing tab closes or the daemon stops. Plain routes end with the daemon too (`safari stop`, a restart for a new build, 30 min without commands): it clears them on exit, a page that stops hearing from it drops them within 37 min, and the next safari call to the tab drops any it no longer stands behind. With `--global`, Safari changes only standard header names (not custom `X-` ones), its regex engine lacks `|`, `{n}` and lookahead, a `--block` beats an overlapping mock, and a `--doc` page has the mock's origin (`127.0.0.1`), without site cookies. Workers, service workers and WebSocket messages are not mocked; a mocked fetch's `response.url` is the local mock address.
-- `logs` keeps the first 4000 characters of text and JSON response bodies; streamed responses (`text/event-stream`, NDJSON) keep none. Console objects are shown as a short preview (3 levels, 10 keys or items), not full JSON.
+- `logs` keeps the first 4000 characters of text and JSON response bodies; streamed responses (`text/event-stream`, NDJSON) keep none. Console objects are shown as a short preview (3 levels, 10 keys or items), not full JSON. Console messages from before safari's first command on a page are not captured (after `Extension/build.sh`): untouched pages keep Safari's own console and true source locations. A touched tab keeps the hook across same-site loads, and there Web Inspector attributes console lines to `main.js`.
 - `record` covers one site in one tab, and does not record rich-text editors or password values.
 - `shot --full` scrolls the page itself; pages that scroll an inner box show only their first screen.
 - `pdf` lays out a snapshot of the page again with JavaScript off: images that need the user's login, content drawn by scripts after load and cross-origin canvases may be missing.

@@ -32,6 +32,8 @@ struct Expect {
     var count: Int
     /// URL of the tab; nil skips the check (used while a navigation is in flight).
     var url: String?
+    /// Safari's id of the tab; nil skips the check. An extension from before this check ignores it.
+    var xid: Int? = nil
 }
 
 /// The page script produced no value: syntax error, page not ready, or a dialog is open.
@@ -54,11 +56,18 @@ final class ExtBrowser {
     }
 
     private func at(_ tab: TabRef, _ e: Expect) -> [String: Any] {
-        ["w": tab.wid, "i": tab.idx, "n": e.count, "u": e.url ?? "*"]
+        var m: [String: Any] = ["w": tab.wid, "i": tab.idx, "n": e.count, "u": e.url ?? "*"]
+        if let x = e.xid { m["x"] = x }
+        return m
     }
+
+    /// The extension refuses a tab op whose position no longer holds tab id `x` (`v: 2` in its
+    /// `tabs` reply). False until the first list, and with an extension from before the check.
+    private(set) var checksXid = false
 
     func listTabs() throws -> [TabInfo] {
         let r = try bridge.call("tabs")
+        checksXid = (r["v"] as? Int ?? 0) >= 2
         return (r["ok"] as? [[String: Any]] ?? []).compactMap { t in
             guard let w = t["w"] as? Int, let i = t["i"] as? Int else { return nil }
             return TabInfo(ref: TabRef(w, i), current: t["cur"] as? Bool ?? false, title: t["title"] as? String ?? "", url: t["url"] as? String ?? "", xid: t["id"] as? Int, priv: t["p"] != nil)
@@ -103,12 +112,12 @@ final class ExtBrowser {
     }
 
     /// Every request the tab made since its page started loading, as log lines.
-    func requests(_ tab: TabRef) -> [String]? {
-        (try? bridge.call("reqs", ["w": tab.wid, "i": tab.idx], timeout: 3))?["ok"] as? [String]
+    func requests(_ tab: TabRef, xid: Int?) -> [String]? {
+        (try? bridge.call("reqs", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? [String]
     }
 
-    func status(_ tab: TabRef) -> Int {
-        ((try? bridge.call("status", ["w": tab.wid, "i": tab.idx], timeout: 3))?["ok"] as? Int) ?? 0
+    func status(_ tab: TabRef, xid: Int?) -> Int {
+        ((try? bridge.call("status", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? Int) ?? 0
     }
 
     /// Matches the extension's window to a window server window by its frame. Window

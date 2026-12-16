@@ -41,6 +41,7 @@
 - In tabs you work in: `alert` acknowledged, `confirm`/`prompt` **dismissed** by default, each reported as `⚠ dialog …`.
 - To accept: `click e12 --answer accept` (or a prompt reply: `--answer "Ada"`), or `safari t5 dialog accept` before the click. Accept only when the user wants that action.
 - "Safari did not answer in time; the page may be showing a dialog": a native dialog is up. Answer it with `dialog dismiss` (or `accept`).
+- Prompt in a cross-origin frame: use its frame ref (`click f1e3 --answer "Ada"`).
 
 ## Recipe: check a form flow
 

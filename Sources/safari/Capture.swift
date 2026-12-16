@@ -24,6 +24,19 @@ enum Capture {
         return list?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
 
+    /// The window a real click or key would reach: the frontmost normal window that can be seen.
+    /// From the window server, because `NSWorkspace` is stale while the main thread is busy.
+    static func frontWindow(in list: [[String: Any]]) -> Int? {
+        list.first { w in
+            w[kCGWindowLayer as String] as? Int == 0 && (w[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        }?[kCGWindowNumber as String] as? Int
+    }
+
+    static func isFront(_ wid: Int) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return frontWindow(in: list ?? []) == wid
+    }
+
     private static func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
@@ -104,8 +117,10 @@ enum Capture {
         while head < queue.count && head < 400 {
             let (el, depth) = queue[head]
             head += 1
+            // Role first: nothing more is asked of the web area, which would wake the page's AX tree.
+            if attr(el, kAXRoleAttribute) as? String == "AXWebArea" { continue }
             if attr(el, kAXSubroleAttribute) as? String == "AXDialog" { found = el; break }
-            if depth < 5, attr(el, kAXRoleAttribute) as? String != "AXWebArea", let kids = attr(el, kAXChildrenAttribute) as? [AXUIElement] {
+            if depth < 5, let kids = attr(el, kAXChildrenAttribute) as? [AXUIElement] {
                 for k in kids { queue.append((k, depth + 1)) }
             }
         }
@@ -124,11 +139,20 @@ enum Capture {
         return msg
     }
 
-    /// Viewport rect in screen points. Falls back to assuming all browser chrome is on the
-    /// top and left, with no page zoom, when Accessibility is not granted.
-    static func viewport(wid: Int, iw: Double, ih: Double) throws -> (rect: CGRect, bounds: CGRect) {
+    /// True when the page fills the window's width at 100% zoom under a normal toolbar, so its
+    /// rect follows from the page's own size. A sidebar, page zoom or docked inspector breaks this.
+    static func plainViewport(window: CGSize, iw: Double, ih: Double) -> Bool {
+        let chrome = Double(window.height) - ih
+        return abs(Double(window.width) - iw) <= 1 && chrome >= 0 && chrome <= 160
+    }
+
+    /// Viewport rect in screen points, from the page's size: browser chrome is taken to be on
+    /// the top and left, with no page zoom. Reading it through Accessibility wakes WebKit's
+    /// accessibility tree in the page, which has been seen spinning a core for hours, so only
+    /// `exact` callers (real clicks) use it, and only when the window is not plain.
+    static func viewport(wid: Int, iw: Double, ih: Double, exact: Bool = false) throws -> (rect: CGRect, bounds: CGRect) {
         guard let (bounds, pid) = window(wid) else { throw ToolError("Safari window not found; run `safari tabs`.") }
-        if let r = axViewport(pid: pid, bounds: bounds) { return (r, bounds) }
+        if exact, !plainViewport(window: bounds.size, iw: iw, ih: ih), let r = axViewport(pid: pid, bounds: bounds) { return (r, bounds) }
         let w = min(iw, Double(bounds.width)), h = min(ih, Double(bounds.height))
         return (CGRect(x: Double(bounds.maxX) - w, y: Double(bounds.maxY) - h, width: w, height: h), bounds)
     }

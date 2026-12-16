@@ -234,6 +234,60 @@ has "click --answer TEXT answers a prompt" '· new text: "prompt Ada Lovelace"' 
 # An answer given for the top page must not stay armed in its frames.
 s "$T" click "$FC"
 has "frame confirm after a top-page --answer is still dismissed" '⚠ dialog (frame) confirm "Frame sure?" → dismissed'
+# mainv2 NAME: true when the extension's main.js has the v2 dialog and console fixes, else a skip line.
+j 'window.__smcpM && __smcpM.v || 0'
+MAINV2=""; [ "$OUT" = 2 ] && MAINV2=1
+mainv2() { [ -n "$MAINV2" ] && return 0; skip "$1 (extension main.js predates v2: run Extension/build.sh)"; return 1; }
+if mainv2 "a prompt answer does not reach a cross-origin frame"; then
+  j "window.__got=[];addEventListener('message',function(e){if(e.data&&e.data.msgLog)__got.push(e.data.msgLog)});var f=document.createElement('iframe');f.id='msgf';f.src='$LURL/msg.html';document.body.appendChild(f);await new Promise(function(r){f.onload=r});return 1"
+  s "$T" click "$(ref button Prompt)" --answer 'secret-answer'
+  j 'await new Promise(r => setTimeout(r, 200)); var s = __got.join("|"); document.getElementById("msgf").remove(); return s'
+  holds "a prompt answer does not reach a cross-origin frame" bash -c '[[ $1 == *arm* && $1 != *secret-answer* ]]' _ "$OUT"
+fi
+if mainv2 "the console hook waits for the first touch"; then
+  s "$T" go "$URL/console.html" --delay 0
+  j 'sessionStorage.removeItem("__smcp_armed"); return 1'
+  s "$T" go reload --delay 0   # loads with no arming flag; nothing here calls the main world
+  j 'window.__conNative'
+  is "an untouched page keeps the browser's own console.log" true
+  j 'console.log("after-first-touch"); return 1'
+  s "$T" logs
+  has "logs after the touch has the new line and says capture started late" "after-first-touch" "console capture started"
+  like "…and not what the page logged before it" '!before-first-touch'
+  s "$T" go reload --delay 0
+  j 'window.__conNative'
+  is "a touched page keeps the hook across a same-site load" false
+  s "$T" logs
+  has "…so it captures from the start of that load" "before-first-touch"
+  s "$T" go "$URL/fixture.html" --delay 0
+fi
+# The fetch/XHR wrappers must not change what the page gets. The test server answers POST with 501,
+# so a POST here shows the request completes with a real status, not that its body arrived.
+WRAP='var B=[],t=function(n,v){if(v!==true)B.push(n)},D="api/data.json",J=function(r){return r.json()};
+var X=function(f){return new Promise(function(ok){var x=new XMLHttpRequest();x.onloadend=function(){ok(x)};f(x)})};
+t("url object",(await fetch(new URL(D,location.href)).then(J)).items.length===3);
+t("request object",(await fetch(new Request(D)).then(J)).items.length===3);
+t("credentials",(await fetch(D,{credentials:"include"})).status===200);
+t("post status",(await fetch(D,{method:"POST",body:"x"})).status===501);
+t("keepalive",(await fetch(D,{method:"POST",body:"x",keepalive:true})).status===501);
+var r=await fetch(D),c=r.clone();t("body and clone",(await r.text())===(await c.text())&&!c.bodyUsed===false);
+var a=new AbortController(),p=fetch(D,{signal:a.signal});a.abort();t("abort",await p.then(function(){return false},function(e){return e.name==="AbortError"}));
+var x=await X(function(x){x.open("POST",D);x.setRequestHeader("X-T","1");x.send("b")});t("xhr post",x.status===501);
+x=await X(function(x){x.open("GET",D);x.withCredentials=true;x.send()});t("xhr credentials",x.status===200&&x.withCredentials===true);
+x=await X(function(x){x.open("GET",D);x.responseType="json";x.send()});t("xhr json",!!x.response&&x.response.items.length===3);
+x=await X(function(x){x.open("GET",D);x.responseType="arraybuffer";x.send()});t("xhr buffer",x.response.byteLength>0);
+var s=new XMLHttpRequest();s.open("GET",D,false);s.send();t("xhr sync",s.status===200&&JSON.parse(s.responseText).items.length===3);
+x=await X(function(x){x.open("GET",D);x.send();x.abort()});t("xhr abort is status 0",x.status===0);
+t("sendBeacon",navigator.sendBeacon("api/data.json","b"));
+return B.join(", ")||"none"'
+j "$WRAP"
+is "fetch/XHR wrappers keep the page's requests working" none
+if mainv2 "the fetch wrapper keeps odd rejections and throwing inputs"; then
+  j 'var a=new AbortController(),o=Object.create(null);a.abort(o);var k=await fetch("api/data.json",{signal:a.signal}).then(function(){return 0},function(e){return e===o});
+    var b=new AbortController(),y=Symbol("s");b.abort(y);var l=await fetch("api/data.json",{signal:b.signal}).then(function(){return 0},function(e){return e===y});
+    var sync=false;try{await fetch({get url(){throw new Error("mine")}}).catch(function(){})}catch(e){sync=true}return [k,l,!sync].join(" ")'
+  is "the fetch wrapper keeps odd rejections and throwing inputs" "true true true"
+fi
 
 # --- wait
 j 'setTimeout(function(){var p=document.createElement("p");p.id="later2";p.textContent="Shows up later";document.body.appendChild(p)},1200);return "armed"'
@@ -298,6 +352,9 @@ like "logs --net: the fetch with an id" '^n[0-9]+ GET 200 api/data\.json '
 NID=$(sed -nE 's/^(n[0-9]+) GET 200 api\/data\.json .*/\1/p' <<<"$OUT" | tail -1)
 s "$T" logs --id "${NID:-n0}"
 has "logs --id: the response body" "${NID:-n0} GET 200 api/data.json" "application/json" '{"items":[1,2,3]}'
+s "$T" logs --net
+s "$T" logs --net --new
+is "logs --net --new: nothing since the last logs call" "(nothing new)"
 
 # --- storage, cookies, state
 s "$T" storage local live_k 'v → 1 e5'
@@ -341,6 +398,23 @@ has "state load reloads the page" "reloaded: safari-cli fixture | $URL/fixture.h
 s "$T" storage local live_st
 is "state load: localStorage is back" 'saved v'
 s "$T" storage --delete live_st
+s "$T" go "$LURL/fixture.html" --delay 0
+s "$T" storage local live_other kept
+s "$T" state load "$tmp/state.json"
+errs "state load on another origin exits 1, naming the file's origin" 1 "is for $URL"
+holds "…and the tab's origin" bash -c '[[ $1 == *"the tab is on $2"* ]]' _ "$ERR" "$LURL"
+s "$T" storage local live_st
+errs "state load on another origin writes nothing" 1 'no localStorage key "live_st"'
+s "$T" storage local live_other
+is "…and leaves that origin's storage alone" kept
+s "$T" storage --delete live_other
+s "$T" go "$URL/fixture.html" --delay 0
+s "$T" pdf -o "$tmp/a.pdf"
+has "pdf -o FILE" "$tmp/a.pdf"
+echo old >"$tmp/a.pdf"
+s "$T" pdf -o "$tmp/a.pdf"
+holds "pdf -o replaces the old file with a PDF" test "$(head -c 4 "$tmp/a.pdf")" = %PDF
+holds "pdf leaves no temp file" test -z "$(find "$tmp" -name '*.tmp.pdf')"
 
 # --- locator, highlight (refs again: state load reloaded the page)
 NAME=$(ref textbox Name); SEND=$(ref button Send)

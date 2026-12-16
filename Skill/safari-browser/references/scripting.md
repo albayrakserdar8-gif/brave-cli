@@ -21,7 +21,7 @@ Some harnesses run shell commands from a script (a JavaScript REPL, say) rather 
 | `check` | a bot check that stayed: show it to the user |
 | `blocked` | the site blocked the browser, or its loads are held: stop and tell the user |
 | `offline` | the extension is not connected |
-| `noanswer`, `dialog` | Safari did not answer, most likely a native dialog: `dialog accept` or `dismiss` |
+| `noanswer` | Safari did not answer, most likely a native dialog: `dialog accept` or `dismiss` |
 | `usage` | wrong arguments (exit 2) |
 | `error` | anything else: read `error` |
 

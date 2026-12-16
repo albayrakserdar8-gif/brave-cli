@@ -72,6 +72,7 @@ async function tabAt(m) {
   if (m.n >= 0 && ts.length !== m.n) return null;
   const t = ts[m.i - 1];
   if (!t) return null;
+  if (m.x != null && t.id !== m.x) return null; // the position now holds another tab
   if (m.u && m.u !== '*' && (t.url || '') !== m.u) return null;
   return t;
 }
@@ -84,7 +85,7 @@ const ops = {
     for (const w of wins) for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
       out.push({ id: t.id, w: w.id, i: t.index + 1, cur: t.active, ...(w.incognito ? { p: 1 } : {}), title: t.title || '', url: t.url || '' });
     }
-    return { ok: out };
+    return { ok: out, v: 2 }; // v 2: tab ops check the tab id `x`
   },
   async run(m) {
     const t = await tabAt(m);
@@ -128,8 +129,8 @@ const ops = {
     if (m.url) await browser.tabs.update(t.id, { url: m.url });
     return { tab: t.id, w: w.id };
   },
-  async status(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1 }); return { ok: (t && status.get(t.id)) || 0 }; },
-  async reqs(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1 }); return { ok: (t && reqs.get(t.id)) || [] }; },
+  async status(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1, x: m.x }); return { ok: (t && status.get(t.id)) || 0 }; },
+  async reqs(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1, x: m.x }); return { ok: (t && reqs.get(t.id)) || [] }; },
   async frames(m) {
     const t = await tabAt(m); if (!t) return { stale: 1 };
     const fs = (await browser.webNavigation.getAllFrames({ tabId: t.id })) || [];

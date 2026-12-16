@@ -37,12 +37,14 @@ enum Input {
         CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 1, wheel1: Int32(-dy), wheel2: 0, wheel3: 0)?.post(tap: tap)
     }
 
-    static func type(_ text: String) {
+    /// Types `text` in chunks of 20; `check` runs before each and throws to stop typing.
+    static func type(_ text: String, check: () throws -> Void = {}) throws {
         for line in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            if line.offset > 0 { press(36, []) }
+            if line.offset > 0 { try check(); press(36, []) }
             let units = Array(line.element.utf16)
             var i = 0
             while i < units.count {
+                try check()
                 let chunk = Array(units[i..<min(i + 20, units.count)])
                 for down in [true, false] {
                     let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
@@ -108,7 +110,7 @@ enum Input {
             if let hit = map?.find(last, command: false) {
                 press(hit.code, hit.flags, text: last)
             } else {
-                type(last)
+                try type(last)
             }
             return
         }

@@ -9,7 +9,7 @@ enum PageAgent {
     static let mainSource = #"""
     (function(){
     if(window.__smcpM)return;
-    var M=window.__smcpM={con:null,net:null,slots:{}};
+    var M=window.__smcpM={con:null,net:null,slots:{},v:2};
     // safari route for this tab's own fetch/XHR, kept per tab and site in sessionStorage so they
     // apply from the start of the next load. Network rules cannot be limited to one tab in
     // Safari, so the tab's fetch/XHR are routed here. A mocked request keeps its URL plus a
@@ -110,7 +110,7 @@ enum PageAgent {
       var p=[],n=0,s,i;
       if(a){for(i=0;i<v.length&&i<10&&o.n>0;i++){s=pv(v[i],d+1,o);o.n-=s.length+1;p.push(s)}if(v.length>i)p.push('…+'+(v.length-i))}
       else for(var k in v){if(!Object.prototype.hasOwnProperty.call(v,k))continue;if(++n>10||o.n<=0){p.push('…');break}
-        s=JSON.stringify(cut(k,40))+':';try{s+=pv(v[k],d+1,o)}catch(e){s+='?'}o.n-=s.length+1;p.push(s)}
+        s=JSON.stringify(cut(k,40))+':';try{var ds=Object.getOwnPropertyDescriptor(v,k);s+=ds&&(ds.get||ds.set)?'(getter)':pv(ds?ds.value:undefined,d+1,o)}catch(e){s+='?'}o.n-=s.length+1;p.push(s)}
       return a?'['+p.join(',')+']':'{'+p.join(',')+'}'}
     function fmt(v){try{return typeof v==='string'?cut(v,300):pv(v,0,{n:400})}catch(e){return'?'}}
     function push(arr,x){arr.push(x);arr.t=(arr.t||0)+1;if(arr.length>300)arr.shift()}
@@ -127,14 +127,22 @@ enum PageAgent {
       function step(x){if(x.done){keep(id,ct,s+dec.decode());return}
         s+=dec.decode(x.value,{stream:true});if(s.length>=4000){keep(id,ct,s);stop();return}return rd.read().then(step)}
       rd.read().then(step).catch(stop)}
-    function hook(){if(M.con)return false;M.con=[];M.net=[];M.nn=0;M.cur={};
+    // The console hook goes in only on pages safari has touched (armed, see below): a wrapper makes
+    // the Web Inspector attribute every console line to main.js, so ordinary browsing never gets it.
+    var booted=0;
+    function hookCon(){if(M.con)return false;M.con=[];M.late=booted;
       ['log','info','warn','error','debug'].forEach(function(l){var o=console[l];console[l]=function(){
         try{var n=arguments.length,t=[].slice.call(arguments,0,20).map(fmt).join(' ');push(M.con,l+' '+cut(n>20?t+' …':t,2000))}catch(e){}return o.apply(console,arguments)}});
       addEventListener('error',function(e){push(M.con,'exception '+cut(e.message||(e.target&&(e.target.src||e.target.href))||'',1000)+(e.filename?' @'+cut(e.filename.slice(e.filename.lastIndexOf('/')+1),200)+':'+e.lineno:''))},true);
       addEventListener('unhandledrejection',function(e){push(M.con,'rejection '+fmt(e.reason))});
+      return true}
+    // Logging here must never change what the page sees: a getter or an odd abort reason that
+    // throws is caught, and the page gets the original result or rejection.
+    function hook(){M.net=[];M.nn=0;M.cur={};
       var f=window.fetch;
-      if(f)window.fetch=function(i,o){var u=typeof i==='string'?i:(i&&i.url)||String(i),m=(o&&o.method)||(i&&i.method)||'GET',t=performance.now(),id='n'+(++M.nn),args=arguments;
-        var rt=route(u),tag='';u=cut(u,2000);if(rt){tag=' (mocked)';var k=rt.r.k;
+      if(f)window.fetch=function(i,o){var u,m,t=performance.now(),id='n'+(++M.nn),args=arguments;
+        try{u=typeof i==='string'?i:String((i&&i.url)||i);m=String((o&&o.method)||(i&&i.method)||'GET')}catch(e){u=null;m='GET'}
+        var rt=u==null?null:route(u),tag='';u=cut(u,2000);if(rt){tag=' (mocked)';var k=rt.r.k;
           if(k==='block'){push(M.net,id+' '+m+' ERR '+u+' 0ms (blocked)');return Promise.reject(new TypeError('Load failed'))}
           var to=dest(rt);if(to)args=[i instanceof Request?new Request(to,i):to,o];
           if(rt.r.hq){var h=hdrs(new Headers((o&&o.headers)||(i instanceof Request?i.headers:undefined)),rt.r.hq);args=[args[0],Object.assign({},o,{headers:h})]}}
@@ -142,18 +150,18 @@ enum PageAgent {
         return f.apply(this,args).then(function(r){if(hs)r=new Response(r.body,{status:r.status,statusText:r.statusText,headers:hdrs(new Headers(r.headers),hs)});
           push(M.net,id+' '+m+' '+r.status+' '+u+' '+Math.round(performance.now()-t)+'ms'+tag);
           try{var ct=r.headers.get('content-type');if(TXT.test(ct||''))keepHead(id,ct,r)}catch(e){}return r},
-          function(e){push(M.net,id+' '+m+' ERR '+u+' '+e);throw e})};
+          function(e){try{push(M.net,id+' '+m+' ERR '+u+' '+cut(e,200))}catch(x){push(M.net,id+' '+m+' ERR '+u)}throw e})};
       var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send;
       XMLHttpRequest.prototype.open=function(m,u){this.__q=[m,cut(u,2000)];var rt=route(u),a=[].slice.call(arguments);this.__rt=rt;
         if(rt){var to=dest(rt);if(to)a[1]=to}return xo.apply(this,a)};
       XMLHttpRequest.prototype.send=function(){var x=this,t=performance.now(),id='n'+(++M.nn),rt=x.__rt;
         if(rt&&rt.r.k==='block'){push(M.net,id+' '+x.__q[0]+' ERR '+x.__q[1]+' 0ms (blocked)');setTimeout(function(){['error','loadend'].forEach(function(e){x.dispatchEvent(new ProgressEvent(e))})},0);return}
         if(rt&&rt.r.hq)rt.r.hq.forEach(function(h){if(h[1]!=='')try{x.setRequestHeader(h[0],h[1])}catch(e){}});
-        var q=x.__q;x.addEventListener('loadend',function(){if(!q)return;push(M.net,id+' '+q[0]+' '+(x.status||'ERR')+' '+q[1]+' '+Math.round(performance.now()-t)+'ms'+(rt?' (mocked)':''));
-          try{var ct=x.getResponseHeader('content-type');if((x.responseType===''||x.responseType==='text')&&TXT.test(ct||''))keep(id,ct,x.responseText)}catch(e){}},{once:true});return xs.apply(this,arguments)};
+        var q=x.__q;x.addEventListener('loadend',function(){if(!q)return;
+          try{push(M.net,id+' '+q[0]+' '+(x.status||'ERR')+' '+q[1]+' '+Math.round(performance.now()-t)+'ms'+(rt?' (mocked)':''));var ct=x.getResponseHeader('content-type');if((x.responseType===''||x.responseType==='text')&&TXT.test(ct||''))keep(id,ct,x.responseText)}catch(e){}},{once:true});return xs.apply(this,arguments)};
       return true}
     var STATIC=/^(img|css|link|script|font|video|audio|image|icon|stylesheet|media)$/;
-    function logs(a){var fresh=hook(),net=a.kind==='network'||!!a.id,kind=net?'net':'con',arr=net?M.net:M.con,note='';
+    function logs(a){hookCon();var net=a.kind==='network'||!!a.id,fresh=!net&&M.late,kind=net?'net':'con',arr=net?M.net:M.con,note='';if(fresh)M.late=0;
       if(net&&a.id){var b=BOD.get(a.id),l=M.net.find(function(x){return x.indexOf(a.id+' ')===0});
         if(!l)throw new Error('no request '+a.id+' in the log');
         return clip(l,300)+(b?'\n'+b.c+'\n'+b.b.slice(0,(a.limit||40)*100):'\n(no body kept: only text/JSON bodies of the last 50 requests)')}
@@ -165,7 +173,7 @@ enum PageAgent {
       else if(net&&!M.nseen){M.nseen=1;var hid=0,res=performance.getEntriesByType('resource').filter(function(e){if(!a.pattern&&STATIC.test(e.initiatorType)){hid++;return false}return true});
         arr=res.map(function(e){return(e.initiatorType||'res')+' '+(e.responseStatus||'-')+' '+e.name+' '+Math.round(e.duration)+'ms'}).concat(arr);
         note='(lines without an id were loaded before safari first touched this page; no bodies'+(hid?'; '+hid+' images/scripts/styles hidden, pass -p to include them':'')+')\n'}
-      else if(fresh)note='(capture starts now; earlier console output is not available)\n';
+      else if(fresh)note='(console capture started when safari first touched this page; earlier output is not available)\n';
       if(!net&&a.level){var lv=a.level==='error'?/^(error|exception|rejection) /:/^(error|exception|rejection|warn) /;arr=arr.filter(function(l){return lv.test(l)})}
       if(a.pattern){var re;try{re=new RegExp(a.pattern,'i')}catch(e){}var p=a.pattern.toLowerCase();arr=arr.filter(function(l){return re?re.test(l):l.toLowerCase().indexOf(p)>=0})}
       var out=arr.slice(-(a.limit||30)).map(function(l){return clip(l,180)}).join('\n');
@@ -179,7 +187,10 @@ enum PageAgent {
     // answered dialogs are reported back to the top frame.
     // The flag survives same-site navigations in the tab, so a dialog during the next load is answered too.
     M.dlg=[];M.dp=null;M.armed=false;try{M.armed=sessionStorage.getItem('__smcp_armed')==='1'}catch(e){}
-    function arm(dp){M.armed=true;try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;for(var i=0;i<frames.length;i++)try{frames[i].postMessage({__smcp:'arm',dp:dp},'*')}catch(e){}}
+    function arm(dp){M.armed=true;hookCon();try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;
+      // A prompt's text goes only to same-origin frames; a cross-origin one hears just accept or dismiss.
+      for(var i=0;i<frames.length;i++){var f=frames[i],same=false;try{if(f.__smcpM){f.__smcpM.policy(dp);same=true}}catch(e){}
+        if(!same)try{f.postMessage({__smcp:'arm',dp:dp==null||dp==='dismiss'||dp==='accept'?dp:'accept'},'*')}catch(e){}}}
     addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
       if(d.__smcp==='arm'&&e.source===parent&&window!==top)arm(d.dp);
       else if(d.__smcp==='dlg'&&window===top&&typeof d.r==='string'){if(M.dlg.length<50)M.dlg.push(cut(d.r,500));if(M.dp!=null)arm(null)}});
@@ -188,8 +199,8 @@ enum PageAgent {
       // The answer was for one dialog: frames that were told it must not keep it for a later one.
       if(p!=null&&window===top)arm(null);
       if(t==='confirm')v=acc;else if(t==='prompt')v=acc?(p&&p!=='accept'?p:d==null?'':String(d)):null;
-      var r=t+' '+JSON.stringify(clip(m,120))+' \u2192 '+(t==='prompt'&&acc?JSON.stringify(v):acc?'accepted':'dismissed');
-      if(window===top)M.dlg.push(r);else try{top.postMessage({__smcp:'dlg',r:'(frame) '+r},'*')}catch(e){}
+      var r=t+' '+JSON.stringify(clip(m,120))+' \u2192 '+(t==='prompt'&&acc?JSON.stringify(cut(v,200)):acc?'accepted':'dismissed');
+      if(window===top){if(M.dlg.length<50)M.dlg.push(r)}else try{top.postMessage({__smcp:'dlg',r:'(frame) '+r},'*')}catch(e){}
       return v}});
     M.arm=function(){if(!M.armed)arm()};
     function ser(v){if(v===undefined)return'undefined';if(v instanceof Element)return el(v);if(typeof v==='function')return String(v).slice(0,200);
@@ -215,7 +226,7 @@ enum PageAgent {
     M.take=function(id){var s=M.slots[id];if(!s)return'{"x":1}';if(!s.d)return'{"p":1}';delete M.slots[id];return JSON.stringify(s.e?{e:s.e}:{v:s.v})};
     document.addEventListener('__smcp_q',function(e){var r;try{var q=JSON.parse(e.detail);M.arm();r={v:M[q.op].apply(null,q.a||[])}}catch(x){r={e:String(x&&x.message||x)}}
       document.dispatchEvent(new CustomEvent('__smcp_r',{detail:JSON.stringify(r)}))});
-    hook();
+    hook();if(M.armed)hookCon();booted=1;
     })()
     """#
 
@@ -814,7 +825,8 @@ enum PageAgent {
       var k='l'+Date.now();e.setAttribute('data-smcp-el',k);var s;
       try{s=mcall('loc',[k])}catch(x){e.removeAttribute('data-smcp-el');if(x.message==='NOMAIN')throw new Error('this page was loaded before the Safari CLI Bridge extension; reload it');throw x}
       if(!s)throw new Error('no unique selector found for '+desc(e));return"--sel '"+s.replace(/'/g,"'\\''")+"'  "+desc(e)}
-    function storage(a){var st,area=a.area==='session'?'session':'local';try{st=area==='session'?sessionStorage:localStorage}catch(e){throw new Error(area+'Storage is not available on this page')}
+    function storage(a){if(a.load){var c=0,put=function(st,o){for(var k in o){st.setItem(k,o[k]);c++}};put(localStorage,a.load.local||{});put(sessionStorage,a.load.session||{});return'loaded '+c+' storage keys'}
+      var st,area=a.area==='session'?'session':'local';try{st=area==='session'?sessionStorage:localStorage}catch(e){throw new Error(area+'Storage is not available on this page')}
       var keys=[];for(var i=0;i<st.length;i++){var k=st.key(i);if(k.indexOf('__smcp_')!==0)keys.push(k)}keys.sort();
       if(a.clear){keys.forEach(function(k){st.removeItem(k)});return'cleared '+keys.length+' '+area+'Storage key'+(keys.length===1?'':'s')}
       if(a.del!=null){if(st.getItem(a.del)==null)throw new Error('no '+area+'Storage key '+JSON.stringify(a.del));st.removeItem(a.del);return'deleted '+JSON.stringify(a.del)}
@@ -872,10 +884,12 @@ enum PageAgent {
     S.slot=function(id){var s=S.slots[id]={d:0};return{done:function(v){s.d=1;s.v=ser(v)},fail:function(e){s.d=1;s.e=String(e)}}};
     S.take=function(id){var s=S.slots[id];if(!s){try{return mcall('take',[id])}catch(e){return'{"x":1}'}}if(!s.d)return'{"p":1}';delete S.slots[id];return JSON.stringify(s.e?{e:s.e}:{v:s.v})};
     S.call=function(a){if(a.h!==S.h)return JSON.stringify({m:S.h||''});
+      // o: the origin this op is only valid on (safari state), checked in the step that acts.
+      if(a.o&&location.origin!==a.o)return JSON.stringify({e:'the tab is on '+location.origin+', not '+a.o});
       // u0: the address before the call, so a history.pushState route change counts as a change.
       // rt: the route copy the daemon stands behind for this tab; main.js drops any other before the op runs.
       var u0=location.href,rt;if(typeof a.rt==='string')try{rt=mcall('rchk',[a.rt])}catch(e){}
-      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
+      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
       catch(e){return JSON.stringify({e:String(e&&e.message||e)})}};
     })()
     """#

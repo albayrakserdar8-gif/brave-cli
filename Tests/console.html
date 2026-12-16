@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>console hook</title>
+<p>Records, while it loads, whether console.log is still the browser's own (Tests/live.sh).</p>
+<script>
+window.__conNative = /\[native code\]/.test(Function.prototype.toString.call(console.log));
+console.log('before-first-touch');
+</script>

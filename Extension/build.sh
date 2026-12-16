@@ -29,6 +29,9 @@ if [ -d "$old" ]; then
 fi
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$dest"
 pluginkit -a "$dest/Contents/PlugIns/Safari MCP Bridge Extension.appex"
+# Xcode's build copy registers the extension too, and Safari may run that copy: keep only the installed one.
+pluginkit -r "$app/Contents/PlugIns/Safari MCP Bridge Extension.appex" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true
 echo "installed $dest (team $team)"
 
 if [ "${1:-}" = "--schedule" ]; then

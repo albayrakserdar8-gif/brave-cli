@@ -28,6 +28,25 @@ enum Pdf {
 
     static func run(_ args: [String: Any], out: String?) -> Int32 {
         signal(SIGPIPE, SIG_IGN)
+        // The destination is checked first and only ever replaced by a finished file.
+        let fm = FileManager.default
+        let path: URL
+        if let out {
+            path = URL(fileURLWithPath: (out as NSString).expandingTildeInPath).resolvingSymlinksInPath()
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: path.path, isDirectory: &isDir), isDir.boolValue {
+                return fail("safari: \(path.path) is a folder; give -o a file name")
+            }
+            let parent = path.deletingLastPathComponent().path
+            guard fm.fileExists(atPath: parent, isDirectory: &isDir), isDir.boolValue, fm.isWritableFile(atPath: parent) else {
+                return fail("safari: cannot write in \(parent) (missing or not writable)")
+            }
+        } else {
+            let dir = fm.temporaryDirectory.appendingPathComponent("safari-cli")
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let ms = Int(Date().timeIntervalSince1970 * 1000) % 100_000_000
+            path = dir.appendingPathComponent("page-\(args["tab"] as? String ?? "t")-\(ms).pdf")
+        }
         var a: [String: Any] = ["code": snapshotJS, "max_chars": 0]
         if let t = args["tab"] { a["tab"] = t }
         let snap: [String: Any]
@@ -48,21 +67,26 @@ enum Pdf {
         let base = URL(string: snap["u"] as? String ?? "")
         guard base?.scheme?.hasPrefix("http") == true else { return fail("safari: pdf needs an http(s) page") }
 
-        let path: URL
-        if let out {
-            path = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
-        } else {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("safari-cli")
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let ms = Int(Date().timeIntervalSince1970 * 1000) % 100_000_000
-            path = dir.appendingPathComponent("page-\(args["tab"] as? String ?? "t")-\(ms).pdf")
+        // Rendered next to the destination (so the rename is atomic), under a name that must not
+        // exist yet: the renderer waits for the file to appear. Private until it is in place.
+        let tmp = path.deletingLastPathComponent().appendingPathComponent(".\(path.lastPathComponent.prefix(100)).\(getpid()).tmp.pdf")
+        if let t = try? fm.attributesOfItem(atPath: tmp.path) {
+            guard t[.type] as? FileAttributeType == .typeRegular, (try? fm.removeItem(at: tmp)) != nil else {
+                return fail("safari: \(tmp.path) is in the way")
+            }
         }
-        try? FileManager.default.removeItem(at: path)
+        let mask = umask(0o077)
+        defer { try? fm.removeItem(at: tmp) }
+        let mode = (try? fm.attributesOfItem(atPath: path.path))?[.posixPermissions] as? Int ?? (0o666 & ~Int(mask))
 
-        let r = Renderer(html: html, base: base, to: path)
+        let r = Renderer(html: html, base: base, to: tmp)
         if let err = r.run() { return fail("safari: " + err) }
-        let pages = CGPDFDocument(path as CFURL)?.numberOfPages ?? 0
+        let pages = CGPDFDocument(tmp as CFURL)?.numberOfPages ?? 0
         guard pages > 0 else { return fail("safari: the PDF came out empty") }
+        try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: tmp.path)
+        guard rename(tmp.path, path.path) == 0 else {
+            return fail("safari: cannot write \(path.path): \(String(cString: strerror(errno)))")
+        }
         Out.data("\(path.path) (\(pages) page\(pages == 1 ? "" : "s")\(r.single ? ", one long page" : ""))")
         return 0
     }

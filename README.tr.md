@@ -83,7 +83,7 @@ Safari eklentileri `file://` sayfalarına sokmaz, bu yüzden safari onları redd
 |---|---|---|
 | Safari eklentisi, her web sitesinde | Her şey | Gerekli |
 | Ekran Kaydı | Ekranda olmayan sekmenin `shot`'ı | Yalnızca o zaman |
-| Erişilebilirlik | `--os`, yerel iletişim kutuları, tam ekran görüntüsü kırpma, gizli pencere açma | İsteğe bağlı |
+| Erişilebilirlik | `--os`, yerel iletişim kutuları, gizli pencere açma | İsteğe bağlı |
 
 Bu izinler ajanı çalıştıran uygulamaya (terminaline) verilir. Otomasyon ve "Allow JavaScript from Apple Events" artık kullanılmaz.
 
@@ -123,7 +123,7 @@ Ajana doğrudan söylemen yeterli:
 
 Sonuçlar stdout'a gider; hatalar stderr'e, çıkış kodu 1 ile (yanlış kullanımda 2). Uzun sonuçlar kırpılır (`--max N`, hepsi için `--max 0`); `… N more chars; --offset K` gibi notlar ve satır sayıları stderr'e gider, böylece yönlendirilen veri temiz kalır. stderr ile stdout aynı boruya gidiyorsa (komutları bir betikten çalıştıran ajan ortamları), notlar verinin ardından `note: ` önekiyle gelir. `-o DOSYA`, `read`, `text`, `links`, `table` ve `js` sonucunun tamamını dosyaya yazar.
 
-`--json` her komutla çalışır: stdout'a tek bir JSON nesnesi yazar, stderr'e hiçbir şey yazmaz; çıkış kodu aynı kalır. Nesnede `ok`, sekme kimliği, sekmenin `url`'i (`title` çoğunlukla sayfa yükleyen çağrılardan sonra, `nav` sayfa yüklendiyse), `text` ve `notes` bulunur; hata durumunda `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `dialog`, `usage` ya da `error`) ve `error`. `table` ve `crawl` satırları `rows` içinde verir. Bu Kasım 2026'da değişti: `table --json` ve `crawl --json` eskiden çıplak bir dizi yazıyordu; `jq '.[]'` artık `jq '.rows[]'` olur (`-o DOSYA` ile dosyada yine dizi durur).
+`--json` her komutla çalışır: stdout'a tek bir JSON nesnesi yazar, stderr'e hiçbir şey yazmaz; çıkış kodu aynı kalır. Nesnede `ok`, sekme kimliği, sekmenin `url`'i (`title` çoğunlukla sayfa yükleyen çağrılardan sonra, `nav` sayfa yüklendiyse), `text` ve `notes` bulunur; hata durumunda `kind` (`gone`, `timeout`, `check`, `blocked`, `offline`, `noanswer`, `usage` ya da `error`) ve `error`. `table` ve `crawl` satırları `rows` içinde verir. Bu Kasım 2026'da değişti: `table --json` ve `crawl --json` eskiden çıplak bir dizi yazıyordu; `jq '.[]'` artık `jq '.rows[]'` olur (`-o DOSYA` ile dosyada yine dizi durur).
 
 Nasıl davranır:
 
@@ -208,10 +208,14 @@ Sınama tek bir Mac'te (macOS 27) yapıldı, geniş bir site yelpazesinde denenm
 - Bazı siteler sayfa içi olayları yok sayar; `hover` yalnızca okunabilen CSS `:hover` kurallarını taklit eder. Bu durumlarda `--os` kullan.
 - `--os` tuşları klavye düzenini izler (karakter tuşları etkin düzende bulunur), böylece `cmd+i` Türkçe Q'da da AZERTY'de de doğru tuşa gider; `key A` büyük A yazar.
 - Katı CSP'li sitelerde (GitHub, Gmail) eklenti `js`'i ayrı bir ortamda çalıştırır: DOM'u görür, sayfanın JavaScript değişkenlerini görmez.
-- safari'nin henüz girmediği bir sitenin ilk yüklenişinde açılan iletişim kutuları Safari'nin kendisinindir ve çağrıları 20 sn bekletir (`dialog` ile, Erişilebilirlik üzerinden yanıtlanabilir).
+- `--os` tıklamaları tarayıcı arayüzünün tamamının sayfanın üstünde olduğunu varsayar. Sayfanın altında bir araç çubuğu ya da panel varsa tıklama hedefi kaçırabilir.
+- Safari'nin penceresi ya da sekme önden çekilirse `--os` durur; yakalama sırasında sekme değişirse ekran görüntüsü atılır.
+- safari'nin henüz girmediği bir sitenin ilk yüklenişinde açılan iletişim kutuları Safari'nin kendisinindir ve çağrıları 20 sn bekletir. `dialog` bunları Erişilebilirlik üzerinden yanıtlar, ama yalnızca o sekmede bir çağrı zaman aşımına uğradıktan sonra; bu yüzden görünen sekmedeki bir kutu önce bir kez 20 sn bekletebilir.
+- Eklenti `Extension/build.sh` ile yeniden derlenene kadar sekme denetimi atomik değildir (konumlar işlemden hemen önce yeniden okunur, `safari status` bunu belirtir) ve özel bir prompt yanıtı başka kökenli çerçevelere de ulaşır. Yeniden derlemeden sonra bu yanıt yalnızca aynı kökenli çerçevelere gider; diğerleri için çerçeve ref'i kullan.
+- XHR route'ları istek başlığı silmez ve yanıt başlıklarını değiştirmez.
 - Ajanlar tek bir daemon'u paylaşır; birden fazla yeni sekme açıkken sekme kimliğini başa yazmalı (ya da `SAFARI_TAB` kullanmalı).
 - Düz `route` yalnızca sekmenin kendi fetch/XHR isteklerini sayfanın içinde yakalar (taklit edilenler ağa hiç çıkmaz; Worker, `sendBeacon` ve `EventSource` kapsanmaz). Betikler, stiller, görseller, çerçeveler ve sayfalar `--global` ister: Safari'nin ağ kuralları sekme süzgecini yok sayar ve istek olayları hangi sekmenin istediğini güvenilir biçimde söylemez; bu yüzden kurallar `unroute`'a, yönlendiren sekme kapanana ya da daemon durana kadar kullanıcınınkiler dahil bütün sekmelerde geçerlidir. Düz route'lar da daemon ile biter (`safari stop`, yeni derleme için yeniden başlatma, 30 dakika komutsuz kalma): daemon çıkarken onları temizler, ondan haber alamayan sayfa en geç 37 dakikada bırakır ve sekmeye yapılan bir sonraki safari çağrısı artık arkasında durulmayanları hemen kaldırır. `--global` ile Safari yalnızca standart başlık adlarını değiştirir (özel `X-` adlarını değil), regex motorunda `|`, `{n}` ve lookahead yoktur, `--block` çakışan bir taklitten üstündür ve `--doc` sayfasının kökeni taklidinkidir (`127.0.0.1`), sitenin çerezleri yoktur. Worker, service worker ve WebSocket mesajları taklit edilmez; taklit edilen fetch'in `response.url`'i yerel taklit adresidir.
-- `logs`, metin ve JSON yanıt gövdelerinin ilk 4000 karakterini tutar; akış yanıtlarında (`text/event-stream`, NDJSON) hiçbiri tutulmaz. Konsol nesneleri tam JSON olarak değil, kısa bir önizleme olarak gösterilir (3 düzey, 10 anahtar ya da öğe).
+- `logs`, metin ve JSON yanıt gövdelerinin ilk 4000 karakterini tutar; akış yanıtlarında (`text/event-stream`, NDJSON) hiçbiri tutulmaz. Konsol nesneleri tam JSON olarak değil, kısa bir önizleme olarak gösterilir (3 düzey, 10 anahtar ya da öğe). safari'nin bir sayfadaki ilk komutundan önceki konsol iletileri yakalanmaz (`Extension/build.sh` sonrasında): dokunulmamış sayfalar Safari'nin kendi konsolunu ve gerçek kaynak konumlarını korur. Dokunulan sekme kancayı aynı sitedeki yüklemelerde de korur ve orada Web Inspector konsol satırlarını `main.js`'e bağlar.
 - `record` tek sekmede tek siteyi kapsar; zengin metin editörlerini ve parola değerlerini kaydetmez.
 - `shot --full` sayfanın kendisini kaydırır; içteki bir kutuyu kaydıran sayfalarda yalnızca ilk ekran çıkar.
 - `pdf`, sayfanın anlık kopyasını JavaScript kapalıyken yeniden dizer: kullanıcının girişini isteyen görseller, yüklemeden sonra betiklerin çizdiği içerik ve başka kaynaklı canvas'lar eksik çıkabilir.

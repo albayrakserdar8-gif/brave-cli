@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>message log</title>
+<p>Reports every safari message this frame receives to its parent (Tests/live.sh).</p>
+<script>
+addEventListener('message', function (e) {
+  if (e.data && e.data.__smcp) parent.postMessage({ msgLog: JSON.stringify(e.data) }, '*');
+});
+</script>
