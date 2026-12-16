@@ -210,7 +210,7 @@ This was tested on one Mac (macOS 27), not across a wide range of sites.
 - On sites with strict CSP (GitHub, Gmail), the extension runs `js` in an isolated context: it sees the DOM but not the page's JavaScript variables.
 - `--os` clicks assume all browser chrome is above the page. With a toolbar or panel below it, a click can land off target.
 - `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture. Use `--background --ax` for supported controls in an inactive window. This targets an accessibility element directly.
-- A `window.open` from an in-page click is blocked by Safari's popup blocker; the result says so. `target=_blank` links are opened by safari itself, in the background.
+- A `window.open` from an in-page click is blocked by Safari's popup blocker; the result says so. `click --popups` opens it in a background agent tab instead, without `window.opener`. `target=_blank` links are opened by safari itself, in the background.
 - Console capture in agent tabs starts as each page commits, so inline output of a fast page can come before it.
 - Dialogs during the first load of a site safari has not touched yet are Safari's own and block calls for 20 s. `dialog` answers them via Accessibility, but only after a call has timed out on that tab, so one on a visible tab can cost one 20 s wait first.
 - Until the extension is rebuilt with `Extension/build.sh`, the tab check is not atomic (positions are re-read just before acting, and `safari status` says so), and a custom prompt answer still reaches cross-origin frames. After the rebuild, such an answer reaches only same-origin frames; use a frame ref for the others.

@@ -711,6 +711,15 @@ if [ -n "$POP" ]; then
 fi
 s "$T" click "$(ref button 'Window open')"
 has "a window.open Safari blocks is reported" '· popup blocked: '"$URL/frame.html#win"
+s "$T" click "$(ref button 'Window open')" --popups
+like "click --popups opens a blocked window.open as an agent tab" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#win").*\(no window\.opener\)"
+POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
+if [ -n "$POP" ]; then
+  TABS+=("$POP")
+  s tabs
+  like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
+  s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
+fi
 s "$T" click "$(ref button 'Fetch with headers')"
 s "$T" logs --net -p data.json
 N=$(grep -oE '^n[0-9]+ GET 200 [^ ]*data\.json' <<<"$OUT" | tail -1 | cut -d' ' -f1)

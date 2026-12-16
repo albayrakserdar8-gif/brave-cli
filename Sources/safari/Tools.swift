@@ -467,23 +467,39 @@ final class Tools {
         if found.isEmpty, !link.isEmpty, waitedFor.isEmpty, let x = (try? safari.newTab(in: t.pos.wid, url: link))?.xid {
             found = [x]
         }
-        guard !found.isEmpty, (try? sync()) != nil else { return "" }
-        var out = ""
-        for x in found {
-            guard let nid = tabs.values.first(where: { $0.xid == x })?.id, !opened.contains(nid) else { continue }
-            opened.insert(nid)
-            saveState()
-            let (text, _, status) = waitLoad(nid, marked: false, from: "about:blank", timeout: 10, grace: 4)
-            let page = (try? passCheck(nid, text, status)) ?? text
-            _ = try? agentCall(nid, ["op": "nop"])
-            out += " → opened t\(nid): " + page
-        }
+        let out = adopt(found)
         // Safari shows a popup it opened itself; the user keeps what they were looking at.
         if let v = visible, tabs[v] != nil, found.contains(where: { x in tabs.values.first { $0.xid == x }?.visible == true }) {
             try? guardedOp(v) { try safari.select($0, $1) }
             try? sync()
         }
         return out
+    }
+
+    /// Makes the tabs with these Safari ids agent tabs and waits for their pages: " → opened tN: …" each.
+    private func adopt(_ xids: [Int], note: String = "") -> String {
+        guard !xids.isEmpty, (try? sync()) != nil else { return "" }
+        var out = ""
+        for x in xids {
+            guard let nid = tabs.values.first(where: { $0.xid == x })?.id, !opened.contains(nid) else { continue }
+            opened.insert(nid)
+            saveState()
+            let (text, _, status) = waitLoad(nid, marked: false, from: "about:blank", timeout: 10, grace: 4)
+            let page = (try? passCheck(nid, text, status)) ?? text
+            _ = try? agentCall(nid, ["op": "nop"])
+            out += " → opened t\(nid): " + page + note
+        }
+        return out
+    }
+
+    /// window.open calls Safari blocked (a dispatched click is no user gesture), opened here as
+    /// background agent tabs when the action asked for it (--popups). The page gets no window
+    /// handle back, so it loses window.opener; only http(s) addresses are opened.
+    private func openBlocked(_ id: Int, _ urls: [String]) -> String {
+        guard let t = tabs[id] else { return "" }
+        let ok = urls.filter { u in URL(string: u).map { ["http", "https"].contains($0.scheme?.lowercased() ?? "") } ?? false }
+        let xids = ok.prefix(3).compactMap { (try? safari.newTab(in: t.pos.wid, url: $0))?.xid }
+        return adopt(xids, note: " (no window.opener)")
     }
 
     /// With `seen` false the fresh addresses and titles do not count as read by this call, so a
@@ -1997,8 +2013,12 @@ final class Tools {
             let pop = background ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
                                   asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore)
             if !pop.isEmpty { extra += pop; changed = true }
-            if !blocked.isEmpty {
-                extra += " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (Safari blocks popups from a dispatched click: repeat with --os, or open the address)"
+            if !blocked.isEmpty, a["popups"] as? Bool == true, !background {
+                let opened = openBlocked(id, blocked)
+                extra += opened.isEmpty ? " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (not http(s): not opened)" : opened
+                changed = true
+            } else if !blocked.isEmpty {
+                extra += " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (Safari blocks popups from a dispatched click: repeat with --popups to open it in a new tab, or --os)"
                 changed = true
             }
         }

@@ -16,7 +16,7 @@ enum CLI {
         ("links", "[T] links [-q Q] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
         ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   TSV or --json (whole rows, no --offset)"),
         ("crawl", "T crawl [--next TEXT] [--pages N (5)] [--delay S] [--sel CSS|--rows CSS] [-o FILE]   from this page on: table, next page, repeat"),
-        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--os|--background [--ax]]"),
+        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--popups] [--os|--background [--ax]]"),
         ("dblclick", "[T] dblclick R [--os|--background]"),
         ("hover", "[T] hover R [--os|--background]"),
         ("drag", "[T] drag R --to R2|CSS        drag and drop"),
@@ -73,7 +73,7 @@ enum CLI {
         "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
-        "--all": "all", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--ax": "ax", "--gone": "gone",
+        "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--ax": "ax", "--gone": "gone",
         "--private": "private", "--net": "net", "--errors": "errors", "--warn": "warn",
         "--new": "new", "--clear": "clear", "--right": "right", "--id-only": "idonly", "--wait": "wait",
         "--load": "load", "--window": "window", "--agents": "agents", "--hide": "hide", "--submit": "submit", "--block": "block", "--doc": "doc", "--global": "global", "--list": "list", "--stop": "stop",
@@ -87,8 +87,8 @@ enum CLI {
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
-            "click": el.union(["answer", "right"]), "drag": ["ref", "selector", "xy", "to"], "dblclick": el.union(["answer"]), "hover": el,
-            "fill": el.union(["submit"]), "check": ["ref", "selector", "xy"], "uncheck": ["ref", "selector", "xy"], "type": el.union(["submit"]), "select": el, "key": el, "scroll": el,
+            "click": el.union(["answer", "right", "popups"]), "drag": ["ref", "selector", "xy", "to"], "dblclick": el.union(["answer", "popups"]), "hover": el,
+            "fill": el.union(["submit"]), "check": ["ref", "selector", "xy"], "uncheck": ["ref", "selector", "xy"], "type": el.union(["submit"]), "select": el, "key": el.union(["popups"]), "scroll": el,
             "wait": ["ref", "selector", "gone", "timeout", "load"], "upload": el.subtracting(["os"]), "dialog": [],
             "js": ["ref", "selector", "xy", "max_chars", "out"], "shot": ["ref", "selector", "region", "max_width", "out", "full"],
             "logs": ["net", "errors", "warn", "new", "pattern", "id", "limit", "clear"],
@@ -233,6 +233,10 @@ enum CLI {
             args["ax"] = true
         }
         if f.contains("os") { args["os"] = true }
+        if f.contains("popups") {
+            guard !f.contains("background") else { throw bad("--popups opens tabs: not with --background") }
+            args["popups"] = true
+        }
         /// Seconds between page loads: "10" or "8-14".
         func delay() throws {
             guard let v = o["delay"] else { return }

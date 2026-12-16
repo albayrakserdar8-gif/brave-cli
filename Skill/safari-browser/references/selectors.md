@@ -55,4 +55,4 @@ Each agent should name its tab: `safari t5 read`. `SAFARI_TAB=t5` in the environ
 ## Popups and new tabs
 
 - `--background` blocks new-window links and synchronous popup requests. Inspect `read --diff` and `links` first. A handler may already have changed the page. For an ordinary link you intended to follow, open its verified URL with `safari open URL --id-only`. Never replay a submission just to open a popup.
-- If a command reports `→ opened t6`, use that id and close the tab when done. A popup warning alone is never a reason to switch to `--os`.
+- If a command reports `→ opened t6`, use that id and close the tab when done. A popup warning alone is never a reason to switch to `--os`: repeat the click with `--popups` (the new tab has no `window.opener`, so login popups that report back to the page need `--os`).
