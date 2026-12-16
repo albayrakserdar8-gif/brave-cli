@@ -169,7 +169,13 @@ enum Client {
             if Out.json { Out.fields["files"] = paths } else { text = paths.joined(separator: " ") + (text.isEmpty ? "" : " " + text) }
         }
         guard r["ok"] as? Bool == true else { return Out.fail(split(text).data, kind: r["kind"] as? String ?? "error", tab: tab) }
-        let (data, notes) = split(text)
+        var (data, notes) = split(text)
+        // The action started a download: wait for it here, never in the daemon, and name the file.
+        if r["dl"] as? Bool == true {
+            let (paths, line) = Downloads.afterAction()
+            data += " · " + line
+            if Out.json, !paths.isEmpty { Out.fields["files"] = paths }
+        }
         text = data
         // A tab can still carry an older agent that sliced its JSON mid-row.
         if rows && Out.json {

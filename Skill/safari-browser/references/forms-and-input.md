@@ -37,7 +37,7 @@
 ## Files
 
 - Upload: `upload e9 a.pdf b.png` (an `<input type=file>`, 10 MB total). Drop zones without one: `drop` (see `storage-and-files.md`).
-- `downloads --wait` reports the saved path. Background guards can block download links. Check before retrying.
+- A click that starts a download ends with `· downloaded: PATH` (slow: `downloads --wait`). Background guards can block download links. Check before retrying.
 
 ## Dialogs (alert / confirm / prompt)
 

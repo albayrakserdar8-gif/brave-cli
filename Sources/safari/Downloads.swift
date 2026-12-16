@@ -86,11 +86,31 @@ enum Downloads {
         }.sorted { $0.added > $1.added }
     }
 
+    /// Safari writes its download list some time after a download, so files that appeared in the
+    /// folder and are not on the list yet count too.
     private static func items(within: TimeInterval) -> [Item] {
-        fromSafari(within: within) ?? fromFolder(within: within)
+        guard let listed = fromSafari(within: within) else { return fromFolder(within: within) }
+        let known = Set(listed.map(\.path))
+        return (listed + fromFolder(within: within).filter { !known.contains($0.path) }).sorted { $0.added > $1.added }
     }
 
     /// Exit status: 0; 1 when --wait ends on a failed download or nothing finished in time.
+    /// After an action that started a download: up to `timeout` s for the downloads of the last
+    /// 30 s to end. The finished files' paths (for --json), and one line for the result.
+    static func afterAction(timeout: TimeInterval = 5) -> (paths: [String], line: String) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            let found = items(within: 30)
+            if !found.isEmpty && found.allSatisfy(\.done) || Date() > deadline {
+                let ok = found.filter { $0.finished && $0.failed == nil }
+                if found.isEmpty { return ([], "download started; `safari downloads --wait` shows when it ends") }
+                if !found.allSatisfy(\.done) { return (ok.map(\.path), "download in progress: " + found.map(\.line).joined(separator: "; ") + " (`safari downloads --wait`)") }
+                return (ok.map(\.path), "downloaded: " + found.map(\.line).joined(separator: "; "))
+            }
+            usleep(300_000)
+        }
+    }
+
     static func run(_ a: [String: Any]) -> Int32 {
         guard a["wait"] as? Bool == true else {
             let found = items(within: 600)

@@ -59,10 +59,20 @@ function done(d, st) {
 }
 browser.webRequest.onCompleted.addListener((d) => done(d, d.statusCode), { urls: ['<all_urls>'] });
 browser.webRequest.onErrorOccurred.addListener((d) => done(d, 0), { urls: ['<all_urls>'] });
+// Top-level responses Safari saves instead of showing (downloads), counted per tab, so a click
+// that started one can say so (safari's act reads the count before and after).
+const dls = new Map();
+browser.webRequest.onHeadersReceived.addListener((d) => {
+  if (d.tabId < 0 || d.type !== 'main_frame' || d.frameId !== 0) return;
+  const h = (n) => ((d.responseHeaders || []).find((x) => x.name.toLowerCase() === n) || {}).value || '';
+  if (/^\s*attachment/i.test(h('content-disposition')) || /^application\/(octet-stream|zip|gzip|x-[\w.+-]+)/i.test(h('content-type'))) {
+    dls.set(d.tabId, (dls.get(d.tabId) || 0) + 1);
+  }
+}, { urls: ['<all_urls>'] }, ['responseHeaders']);
 const portRules = new Map(); // daemon port -> its session rule ids (safari route)
 let nextRule = 1;
 browser.tabs.onRemoved.addListener((id) => {
-  status.delete(id); reqs.delete(id);
+  status.delete(id); reqs.delete(id); dls.delete(id);
 });
 // Tabs opened lately (safari adopts the popups its own tabs open): Safari's tab id, window,
 // opener (-1 when Safari does not say), first known URL, and a counter the daemon reads before
@@ -167,6 +177,7 @@ const ops = {
     return { tab: t.id, w: w.id };
   },
   async status(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1, x: m.x }); return { ok: (t && status.get(t.id)) || 0 }; },
+  async dls(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1, x: m.x }); return { ok: (t && dls.get(t.id)) || 0 }; },
   async reqs(m) { const t = await tabAt({ w: m.w, i: m.i, n: -1, x: m.x }); return { ok: (t && reqs.get(t.id)) || [] }; },
   async frames(m) {
     const t = await tabAt(m); if (!t) return { stale: 1 };

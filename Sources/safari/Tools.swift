@@ -152,6 +152,7 @@ final class Tools {
         callTab = nil
         relisted = false
         navigated = false
+        download = false
         seenURL = []
         seenTitle = []
         defer { if let c = current { lastUse[c] = Date() } }
@@ -182,6 +183,10 @@ final class Tools {
     /// their address or title read from Safari or the page during it (`reply`).
     private var callTab: Int?
     private var navigated = false
+    /// The last action started a download (reply `dl`: the client waits for the file).
+    private var download = false
+    /// The tab's download count before the current action, while it may start one (`act`).
+    private var dlBase: Int?
     private var seenURL = Set<Int>(), seenTitle = Set<Int>()
 
     /// Fields for the daemon's reply about the last call: `tab`, and `url`/`title` only when they
@@ -194,6 +199,7 @@ final class Tools {
         if seenURL.contains(id) { r["url"] = t.url }
         if seenTitle.contains(id) { r["title"] = t.title }
         if navigated { r["nav"] = true }
+        if download { r["dl"] = true }
         return r
     }
     /// Tabs whose last call timed out, probably behind a native dialog.
@@ -971,6 +977,16 @@ final class Tools {
             guard tabs[id] != nil else { return ("lost track of the tab while it was loading; run `safari tabs`", false, 0) }
             if let s = peek(id) {
                 last = s
+                // A load Safari saves as a download leaves the page where it was (marked, or
+                // "leaving" after its beforeunload).
+                if (s.ready == "old" || s.ready == "leaving"), s.url == from || marked, let n = dlBase, t > 0.3,
+                   let tab = tabs[id], let now = safari.downloads(tab.pos, xid: tab.xid), now > n {
+                    download = true
+                    stuck = true
+                    // The page stays: its beforeunload no longer means it is leaving.
+                    _ = poll(id, "if(window.__smcp)__smcp.bye=0;''")
+                    break
+                }
                 if s.ready == "old" {
                     // Same document, new address: an in-page navigation (fragment, pushState).
                     if let from, s.url != from { inPage = true; break }
@@ -998,7 +1014,7 @@ final class Tools {
         tabs[id]?.title = last.title
         seenTitle.insert(id)
         var note = ""
-        if stuck { note = " (no navigation happened)" }
+        if stuck { note = download ? " (a download, no navigation)" : " (no navigation happened)" }
         else if last.ready == "old" && !inPage { note = " (the new page has not arrived yet)" }
         else if last.ready != "complete" && last.ready != "old" { note = " (still loading)" }
         let status = last.status != 0 ? last.status : tabs[id].map { safari.status($0.pos, xid: $0.xid) } ?? 0
@@ -1786,7 +1802,7 @@ final class Tools {
             guard let s = peek(id) ?? peek(id) else { let w = waitLoad(id, marked: false, from: href, timeout: 10); return .navigated(w.text, w.status) }
             if s.url != href || s.ready == "leaving" || (wasReady && s.ready != "complete") {
                 let w = waitLoad(id, marked: false, from: href, timeout: 10)
-                return .navigated(w.text, w.status)
+                return w.stuck && download ? .same : .navigated(w.text, w.status)
             }
             if s.tabURL != tabURL {
                 // Safari has the new address but still shows the old document: mark it and wait.
@@ -1917,6 +1933,9 @@ final class Tools {
         // Tabs Safari creates from here on may be popups of this action (adoptPopups).
         let mayPop = ["click", "dblclick", "key"].contains(action) || a["submit"] != nil
         let bornN = mayPop && !background ? safari.born(after: nil)?.n : nil
+        let dlN = mayPop && !background ? tabs[id].flatMap { safari.downloads($0.pos, xid: $0.xid) } : nil
+        dlBase = dlN
+        defer { dlBase = nil }
         let visBefore = tabs[id].flatMap { t in tabs.values.first { $0.pos.wid == t.pos.wid && $0.visible }?.id }
         var result: String
         var env: [String: Any]
@@ -2008,6 +2027,7 @@ final class Tools {
                 changed = true
             }
             if let f = d["f"] as? String, !f.isEmpty { extra += " · failed: " + f }
+            if d["dl"] as? Int == 1 { download = true }
             let opens = d["o"] as? [[String: Any]] ?? []
             let blocked = opens.filter { $0["b"] as? Int == 1 }.compactMap { $0["u"] as? String }
             let pop = background ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
@@ -2022,6 +2042,9 @@ final class Tools {
                 changed = true
             }
         }
+        // A download leaves the page as it was; the client waits for it and names the file (reply `dl`).
+        if !download, let n = dlN, let t = tabs[id], let now = safari.downloads(t.pos, xid: t.xid), now > n { download = true }
+        if download { changed = true }
         // A dialog in a frame reaches the top document by postMessage, after the frame call returned.
         if frame != 0 { _ = try? agentCall(id, ["op": "nop"]) }
         // settle judges the top document right after the action; later or in-frame changes count too.

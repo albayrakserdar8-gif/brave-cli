@@ -116,6 +116,11 @@ final class ExtBrowser {
         (try? bridge.call("reqs", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? [String]
     }
 
+    /// Downloads Safari started from this tab's top-level loads so far; nil when the extension predates the op.
+    func downloads(_ tab: TabRef, xid: Int?) -> Int? {
+        (try? bridge.call("dls", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? Int
+    }
+
     func status(_ tab: TabRef, xid: Int?) -> Int {
         ((try? bridge.call("status", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? Int) ?? 0
     }

@@ -820,14 +820,14 @@ enum PageAgent {
       f0.forEach(function(x){var e=x[0];if(out.length<4&&e.isConnected&&!own.has(e)&&fv(e)!==x[1])out.push(desc(e)+(e.type==='checkbox'||e.type==='radio'?(e.checked?' checked':' unchecked'):' ='+JSON.stringify(secret(e)?'\u2022\u2022\u2022':clip(e.tagName==='SELECT'&&e.selectedOptions[0]?e.selectedOptions[0].text:e.value,40))))});
       return out.join(', ')}
     function pend(){if(S.q0==null)return 0;try{return mcall('pend',[S.q0])}catch(e){return 0}}
-    function delta(){var c=fdelta(),t0=S.t0,out=[],f='',p=S.pop||'',o=[];S.t0=null;S.pop='';try{o=mcall('popTake')}catch(e){}if(!t0)return{t:'',f:'',c:c,p:p,o:o};
+    function delta(){var c=fdelta(),t0=S.t0,out=[],f='',p=S.pop||'',o=[],dl=S.dl?1:0;S.t0=null;S.pop='';S.dl=0;try{o=mcall('popTake')}catch(e){}if(!t0)return{t:'',f:'',c:c,p:p,o:o,dl:dl};
       // A line that only shrank (an inline element removed) is not new text.
       var now=lines(),ns=new Set(now),gone=[];t0.forEach(function(l){if(l.length>1&&!ns.has(l))gone.push(l)});
       // After a slider key, lines without letters are its own labels run together (min, max, value).
       var sl=S.slider;S.slider=false;
       now.forEach(function(l){if(out.length<3&&l.length>1&&!(sl&&!/\p{L}/u.test(l))&&!t0.has(l)&&out.indexOf(l)<0&&!gone.some(function(g){return g.length>l.length&&g.indexOf(l)>=0}))out.push(l)});
       if(S.n0!=null)try{f=mcall('fails',[S.n0])}catch(e){}S.n0=null;
-      return{t:out.map(function(l){return JSON.stringify(clip(l,100))}).join(' / '),f:f,c:c,p:p,o:o}}
+      return{t:out.map(function(l){return JSON.stringify(clip(l,100))}).join(' / '),f:f,c:c,p:p,o:o,dl:dl}}
     // CSS :hover cannot be triggered by dispatched events. Copy the page's :hover rules with a
     // class in place of :hover (a constructed sheet, which page CSP does not block) and put the
     // class on the element under the pointer and its ancestors, as a real pointer would.
@@ -846,6 +846,8 @@ enum PageAgent {
       if(h.n)l.forEach(function(e){e.classList.add('__smcp_hover')});S.hv=l;return h}
     // A link that opens in another tab or window (target other than _self/_top/_parent): its address,
     // for the daemon, since Safari blocks such a load from a dispatched click.
+    // A link the browser saves rather than shows (download attribute).
+    function dlOf(el){var a=el&&el.closest&&el.closest('a[href][download],area[href][download]');return!!a&&!/^(javascript|mailto|tel):/i.test(a.href)}
     function popOf(el){var a=el&&el.closest&&el.closest('a[href],area[href]');if(!a)return'';var t=(a.getAttribute('target')||'').toLowerCase();
       if(!t||t==='_self'||t==='_top'||t==='_parent'||/^(javascript|mailto|tel):/i.test(a.href))return'';return a.href}
     // The page's window and the extension's isolated window are distinct. Install
@@ -929,7 +931,7 @@ enum PageAgent {
       if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}S.pop='';try{mcall('popTake')}catch(e){}}
       if(/^(click|dblclick|rclick|drag|key|hover|fill|check|select|type)$/.test(a.action)){fsnap(a);S.q0=null;try{S.q0=mcall('nn0')}catch(e){}}
       switch(a.action){
-        case'click':t=need(a);if(a.text!=null)try{mcall('policy',[String(a.text)])}catch(e){}if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.to.tagName)||t.to.isContentEditable)S.fx=1;if(S.hv)hov(t.to);S.pop=press(t)?popOf(t.to):'';return'clicked '+desc(t.el);
+        case'click':t=need(a);if(a.text!=null)try{mcall('policy',[String(a.text)])}catch(e){}if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.to.tagName)||t.to.isContentEditable)S.fx=1;if(S.hv)hov(t.to);var go=press(t);S.pop=go?popOf(t.to):'';S.dl=go&&dlOf(t.to);return'clicked '+desc(t.el);
         case'dblclick':t=need(a);if(S.hv)hov(t.to);press(t);press(t,{detail:2});mev(t.to,'dblclick',t.x,t.y,{detail:2});return'double-clicked '+desc(t.el);
         case'drag':t=need(a);var dst=a.to_sel?document.querySelector(a.to_sel):get(a.to);if(!dst)throw new Error('no element matches '+a.to_sel);var dr=dst.getBoundingClientRect(),dx=dr.left+dr.width/2,dy=dr.top+dr.height/2,dh=deep(dx,dy),dto=dh&&inside(dst,dh)?dh:dst;
           // Pointer libraries (sortable lists, sliders) follow the mouse; HTML5 drag and drop needs drag events.

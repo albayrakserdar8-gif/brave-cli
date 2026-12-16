@@ -117,7 +117,7 @@ Just ask the agent:
 | `T pdf` | The page as a paged PDF, rendered from a snapshot of its DOM in the background |
 | `T record`, `T record --stop` | Record what you do in a tab, printed as `safari` commands to replay |
 | `T logs` | Console and network logs, with response bodies by `--id` |
-| `downloads [--wait]` | Recent downloads from Safari's list; `--wait` until they finish, then the saved paths |
+| `downloads [--wait]` | Recent downloads from Safari's list; `--wait` until they finish, then the saved paths. A click that starts one names the file itself (`· downloaded: PATH`) |
 
 Results go to stdout; errors to stderr with exit status 1 (2 for wrong usage). Long results are capped (`--max N`, `--max 0` for all); notes such as `… N more chars; --offset K` and row counts go to stderr, so piped data stays clean. When stderr and stdout are the same pipe (agent harnesses that run commands from a script), the notes come after the data, marked `note: `. `-o FILE` writes the whole result of `read`, `text`, `links`, `table` and `js` to a file.
 

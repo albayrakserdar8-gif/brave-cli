@@ -119,7 +119,7 @@ Ajana doğrudan söylemen yeterli:
 | `T pdf` | Sayfayı, DOM'unun anlık kopyasından arka planda üretilen sayfalı bir PDF olarak kaydeder |
 | `T record`, `T record --stop` | Bir sekmede yaptıklarını kaydeder, tekrar oynatılacak `safari` komutları olarak yazar |
 | `T logs` | Konsol ve ağ kayıtları; `--id` ile yanıt gövdesi |
-| `downloads [--wait]` | Safari'nin listesinden son indirmeler; `--wait` bitmelerini bekler, sonra kaydedilen yolları yazar |
+| `downloads [--wait]` | Safari'nin listesinden son indirmeler; `--wait` bitmelerini bekler, sonra kaydedilen yolları yazar. İndirme başlatan bir tıklama dosyayı kendisi yazar (`· downloaded: PATH`) |
 
 Sonuçlar stdout'a gider; hatalar stderr'e, çıkış kodu 1 ile (yanlış kullanımda 2). Uzun sonuçlar kırpılır (`--max N`, hepsi için `--max 0`); `… N more chars; --offset K` gibi notlar ve satır sayıları stderr'e gider, böylece yönlendirilen veri temiz kalır. stderr ile stdout aynı boruya gidiyorsa (komutları bir betikten çalıştıran ajan ortamları), notlar verinin ardından `note: ` önekiyle gelir. `-o DOSYA`, `read`, `text`, `links`, `table` ve `js` sonucunun tamamını dosyaya yazar.
 

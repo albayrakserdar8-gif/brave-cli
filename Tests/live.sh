@@ -22,6 +22,7 @@ cleanup() {
   [ -n "$RATE_RESET" ] && "$BIN" rate 127.0.0.1 off >/dev/null 2>&1
   "$BIN" rate 127.0.0.1 reset >/dev/null 2>&1   # a hold left by the block page checks
   [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null && wait "$SERVER" 2>/dev/null
+  rm -f "$HOME/Downloads/safari-live-dl".*   # files the download checks saved (their own names)
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -720,6 +721,10 @@ if [ -n "$POP" ]; then
   like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
   s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
 fi
+s "$T" click "$(ref link 'Download attr')"
+like "a download link: the result names the saved file" "· downloaded: .*/safari-live-dl[^ ]*\.txt"
+s "$T" click "$(ref link 'Download bin')"
+like "a load Safari saves (octet-stream): downloaded, without waiting for a page" "^clicked e[0-9]+ link \"Download bin\" · downloaded: .*/safari-live-dl[^ ]*\.bin"
 s "$T" click "$(ref button 'Fetch with headers')"
 s "$T" logs --net -p data.json
 N=$(grep -oE '^n[0-9]+ GET 200 [^ ]*data\.json' <<<"$OUT" | tail -1 | cut -d' ' -f1)
