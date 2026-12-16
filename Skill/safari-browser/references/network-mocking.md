@@ -31,3 +31,4 @@ safari t5 route '*/landing' --body '<h1>test</h1>' --type html --global --doc   
 - Not covered: Worker and service-worker requests, `sendBeacon`, `EventSource`, WebSocket messages. An empty pattern is refused, and so is a `--global` one that matches everything.
 
 Use routes in the user's real session with care: a mocked API answer can trigger real follow-up requests (a mocked "cart empty" may lead the page to change the real cart). Prefer read-only endpoints, and `unroute` when done.
+- Offline or slow API calls for the whole tab: `network offline` / `network slow MS` (`emulation.md`).

@@ -743,6 +743,22 @@ j 'return innerWidth'
 is "…the other tab keeps its width" "$W0"
 s "$RZ" close; [ "$RC" = 0 ] && forget "$RZ"
 
+# --- network: offline makes fetch/XHR fail and navigator.onLine false; slow holds them
+s "$T" go "$URL/fixture.html" --delay 0
+s "$T" network slow 600
+has "network slow says so" "slow: the page's fetch/XHR wait 600 ms"
+j 'var t=performance.now();await fetch("api/data.json");var x=new XMLHttpRequest();x.open("GET","api/data.json");await new Promise(function(r){x.onloadend=r;x.send()});return Math.round(performance.now()-t)>=1150'
+is "…fetch and XHR both wait" 'true'
+s "$T" network offline
+j 'var k=await fetch("api/data.json").then(function(){return "ok"},function(e){return e.name});return k+" "+navigator.onLine'
+is "network offline: fetch fails, navigator.onLine false" 'TypeError false'
+s "$T" route --list
+has "route --list shows both" '* → slowed 600 ms (network slow)' '* → blocked (network offline)'
+s "$T" network online
+s "$T" network fast
+j 'var t=performance.now(),k=await fetch("api/data.json").then(function(r){return r.status});return k+" "+navigator.onLine+" "+(performance.now()-t<500)'
+is "network online, fast: back to normal" '200 true true'
+
 # --- emulate: media features in the page's CSS and matchMedia, kept across a reload, then off
 s "$T" go "$URL/media.html" --delay 0
 MQ='return ["s","m","p","q"].map(function(i){return getComputedStyle(document.getElementById(i)).color.replace(/rgb\((\d).*/,"$1")}).join("")+" "+matchMedia("(prefers-color-scheme: light)").matches+" "+matchMedia("print").matches'

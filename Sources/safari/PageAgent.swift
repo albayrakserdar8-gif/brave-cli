@@ -21,14 +21,23 @@ enum PageAgent {
     // server, within one lease. The tag names the daemon and the list's version: every agent call
     // says which tag its daemon stands behind (rchk), and any other copy is dropped.
     var RK='__smcp_routes',DN=Date.now,RX=[],LEASE=2220000;M.R=null;
-    function rset(s){var c=null;try{c=JSON.parse(s||'null')}catch(e){}RX=[];M.R=c&&typeof c.o==='string'&&c.t>0&&c.x>0&&c.l&&c.l.length?c:null}
-    function rput(c){RX=[];M.R=c;try{c?sessionStorage.setItem(RK,JSON.stringify(c)):sessionStorage.removeItem(RK)}catch(e){}}
+    function rset(s){var c=null;try{c=JSON.parse(s||'null')}catch(e){}RX=[];M.R=c&&typeof c.o==='string'&&c.t>0&&c.x>0&&c.l&&c.l.length?c:null;monline()}
+    function rput(c){RX=[];M.R=c;try{c?sessionStorage.setItem(RK,JSON.stringify(c)):sessionStorage.removeItem(RK)}catch(e){}monline()}
+    // safari network offline: a block-everything route flagged off; the page also reads navigator.onLine
+    // false and gets offline/online events. The getter goes in only once a tab is taken offline.
+    var on0=null;M.off=false;
+    function monline(){var c=M.R,off=!!(c&&DN()<c.x&&c.l.some(function(r){return r.off}));if(off===M.off)return;M.off=off;
+      if(off&&!on0){var d=Object.getOwnPropertyDescriptor(Navigator.prototype,'onLine');if(d&&d.get){on0=d.get;Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,enumerable:true,get:function(){return M.off?false:on0.call(this)}})}}
+      try{if(document.readyState!=='loading')dispatchEvent(new Event(off?'offline':'online'))}catch(e){}}
     // At load, a copy out of its lease, or a bare list from a main.js before leases, is removed.
     try{var s0=sessionStorage.getItem(RK);if(s0){rset(s0);if(!M.R||DN()>=M.R.x)rput(null)}}catch(e){}
     function rx(p){if(p.slice(0,3)==='re:')return new RegExp(p.slice(3),'i');var l=p.toLowerCase();if(p.indexOf('*')<0)return{test:function(u){return u.toLowerCase().indexOf(l)>=0}};
       return new RegExp('^'+p.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*')+'$','i')}
     function route(u){var c=M.R,l=c&&DN()<c.x&&c.l;if(!l)return null;var abs;try{abs=new URL(u,location.href).href}catch(e){abs=String(u)}abs=abs.split('#')[0];
-      for(var i=l.length-1;i>=0;i--){var r=l[i];try{var x=RX[i]||(RX[i]=rx(r.p));if(x.test(abs))return{r:r,abs:abs}}catch(e){}}return null}
+      for(var i=l.length-1;i>=0;i--){var r=l[i];if(r.k==='lag')continue;try{var x=RX[i]||(RX[i]=rx(r.p));if(x.test(abs))return{r:r,abs:abs}}catch(e){}}return null}
+    // safari network slow: ms to hold a matching request before it is sent (the newest lag route).
+    function lag(u){var c=M.R,l=c&&DN()<c.x&&c.l;if(!l)return 0;var abs;try{abs=new URL(u,location.href).href}catch(e){abs=String(u)}
+      for(var i=l.length-1;i>=0;i--){var r=l[i];if(r.k!=='lag')continue;try{var x=RX[i]||(RX[i]=rx(r.p));if(x.test(abs))return Math.max(0,+r.ms||0)}catch(e){}}return 0}
     // Where a routed request goes instead: the mock server, the --redirect target, or null (unchanged).
     function dest(t){if(t.r.k==='redirect')return t.r.to;if(t.r.k!=='mock')return null;var u=t.abs.split('#')[0];return u+(u.indexOf('?')<0?'?':'&')+t.r.mk}
     // Same-origin frames share the tab's sessionStorage: pick up routes set or cleared after they
@@ -177,28 +186,29 @@ enum PageAgent {
     // throws is caught, and the page gets the original result or rejection.
     function hook(){M.net=[];M.nn=0;M.cur={};
       var f=window.fetch;
-      if(f)window.fetch=function(i,o){var u,m,t=performance.now(),id='n'+(++M.nn),args=arguments;
+      if(f)window.fetch=function(i,o){var u,m,t=performance.now(),id='n'+(++M.nn),args=arguments,self=this;
         try{u=typeof i==='string'?i:String((i&&i.url)||i);m=String((o&&o.method)||(i&&i.method)||'GET')}catch(e){u=null;m='GET'}
         var rt=u==null?null:route(u),tag='';u=cut(u,2000);if(rt){tag=' (mocked)';var k=rt.r.k;
           if(k==='block'){push(M.net,id+' '+m+' ERR '+u+' 0ms (blocked)');return Promise.reject(new TypeError('Load failed'))}
           var to=dest(rt);if(to)args=[i instanceof Request?new Request(to,i):to,o];
           if(rt.r.hq){var h=hdrs(new Headers((o&&o.headers)||(i instanceof Request?i.headers:undefined)),rt.r.hq);args=[args[0],Object.assign({},o,{headers:h})]}}
-        var hs=rt&&rt.r.k==='headers'&&rt.r.hs;
+        var hs=rt&&rt.r.k==='headers'&&rt.r.hs,ms=u==null?0:lag(u),go=function(){return f.apply(self,args)};if(ms&&!rt)tag=' (slowed)';
         try{var q0=args[1]||{},rq=i instanceof Request?i:null;hput(id,'q',hlist(q0.headers||(rq&&rq.headers)));hput(id,'qb',q0.body!=null?bhead(q0.body):rq&&rq.body?'(request body not read)':'')}catch(e){}
-        return f.apply(this,args).then(function(r){try{hput(id,'s',hlist(r.headers))}catch(e){}if(hs)r=new Response(r.body,{status:r.status,statusText:r.statusText,headers:hdrs(new Headers(r.headers),hs)});
+        return(ms>0?new Promise(function(r){setTimeout(r,ms)}).then(go):go()).then(function(r){try{hput(id,'s',hlist(r.headers))}catch(e){}if(hs)r=new Response(r.body,{status:r.status,statusText:r.statusText,headers:hdrs(new Headers(r.headers),hs)});
           push(M.net,id+' '+m+' '+r.status+' '+u+' '+Math.round(performance.now()-t)+'ms'+tag);
           try{var ct=r.headers.get('content-type');if(TXT.test(ct||''))keepHead(id,ct,r)}catch(e){}return r},
           function(e){try{push(M.net,id+' '+m+' ERR '+u+' '+cut(e,200))}catch(x){push(M.net,id+' '+m+' ERR '+u)}throw e})};
       var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send,xh=XMLHttpRequest.prototype.setRequestHeader;
       XMLHttpRequest.prototype.setRequestHeader=function(k,v){try{(this.__h||(this.__h=[])).length<20&&this.__h.push([String(k),String(v)])}catch(e){}return xh.apply(this,arguments)};
-      XMLHttpRequest.prototype.open=function(m,u){this.__q=[m,cut(u,2000)];var rt=route(u),a=[].slice.call(arguments);this.__rt=rt;
+      XMLHttpRequest.prototype.open=function(m,u){this.__q=[m,cut(u,2000)];var rt=route(u),a=[].slice.call(arguments);this.__rt=rt;this.__lag=a[2]===false?0:lag(u);
         if(rt){var to=dest(rt);if(to)a[1]=to}return xo.apply(this,a)};
       XMLHttpRequest.prototype.send=function(){var x=this,t=performance.now(),id='n'+(++M.nn),rt=x.__rt;
         if(rt&&rt.r.k==='block'){push(M.net,id+' '+x.__q[0]+' ERR '+x.__q[1]+' 0ms (blocked)');setTimeout(function(){['error','loadend'].forEach(function(e){x.dispatchEvent(new ProgressEvent(e))})},0);return}
         if(rt&&rt.r.hq)rt.r.hq.forEach(function(h){if(h[1]!=='')try{x.setRequestHeader(h[0],h[1])}catch(e){}});
         var q=x.__q;try{hput(id,'q',hlist(x.__h||[]));hput(id,'qb',bhead(arguments[0]))}catch(e){}
         x.addEventListener('loadend',function(){if(!q)return;try{hput(id,'s',(x.getAllResponseHeaders()||'').trim().split(/\r?\n/).filter(Boolean).slice(0,20).map(function(l){var i=l.indexOf(':');return hl(l.slice(0,i).trim(),l.slice(i+1).trim())}))}catch(e){}
-          try{push(M.net,id+' '+q[0]+' '+(x.status||'ERR')+' '+q[1]+' '+Math.round(performance.now()-t)+'ms'+(rt?' (mocked)':''));var ct=x.getResponseHeader('content-type');if((x.responseType===''||x.responseType==='text')&&TXT.test(ct||''))keep(id,ct,x.responseText)}catch(e){}},{once:true});return xs.apply(this,arguments)};
+          try{push(M.net,id+' '+q[0]+' '+(x.status||'ERR')+' '+q[1]+' '+Math.round(performance.now()-t)+'ms'+(rt?' (mocked)':''));var ct=x.getResponseHeader('content-type');if((x.responseType===''||x.responseType==='text')&&TXT.test(ct||''))keep(id,ct,x.responseText)}catch(e){}},{once:true});
+        var A=arguments;if(x.__lag>0){setTimeout(function(){try{xs.apply(x,A)}catch(e){}},x.__lag);return}return xs.apply(this,A)};
       return true}
     var STATIC=/^(img|css|link|script|font|video|audio|image|icon|stylesheet|media)$/;
     function logs(a){hookCon();var net=a.kind==='network'||!!a.id,fresh=!net&&M.late,kind=net?'net':'con',arr=net?M.net:M.con,note='';if(fresh)M.late=0;

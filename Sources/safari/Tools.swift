@@ -21,7 +21,7 @@ func jsonString(_ value: Any) -> String {
 }
 
 final class Tools {
-    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate"]
+    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate", "network"]
 
     /// A tab we know about. `id` is ours and stable; `pos` is where Safari has it now.
     private struct Tab {
@@ -224,6 +224,11 @@ final class Tools {
             let v = try page("record", a, ["stop"])
             return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v).text : v)]
         case "emulate": return [.text(try emulate(a))]
+        case "network":
+            var r = a
+            r["pattern"] = "*"
+            r["action"] = a["undo"] as? Bool == true ? "remove" : "add"
+            return [.text(try route(r))]
         case "highlight": return [.text(try page("highlight", a, ["ref", "selector", "x", "y", "secs", "hide"]))]
         case "js": return [.text(try js(a))]
         case "screenshot": return try screenshot(a)
@@ -1191,7 +1196,8 @@ final class Tools {
             return l.isEmpty ? "" : " \(label) " + l.joined(separator: ", ")
         }
         switch r["k"] as? String {
-        case "block": return "\(p) → blocked"
+        case "block": return r["off"] as? Bool == true ? "\(p) → blocked (network offline)" : "\(p) → blocked"
+        case "lag": return "\(p) → slowed \(r["ms"] as? Int ?? 0) ms (network slow)"
         case "redirect": return "\(p) → redirect \(r["to"] as? String ?? "")"
         case "headers": return "\(p) →" + hdr("hq", "request") + hdr("hs", "response")
         default:
@@ -1261,7 +1267,7 @@ final class Tools {
     private func pageRoutes(_ list: [[String: Any]]) -> [[String: Any]] {
         list.filter { $0["g"] as? Bool != true }.map { r in
             var o: [String: Any] = ["p": r["p"] ?? "", "k": r["k"] ?? "mock"]
-            for k in ["to", "hq", "hs"] { if let v = r[k] { o[k] = v } }
+            for k in ["to", "hq", "hs", "ms", "off"] { if let v = r[k] { o[k] = v } }
             if r["k"] as? String == "mock" { o["mk"] = Tools.marker(r); o["hs"] = nil }
             return o
         }
@@ -1352,12 +1358,16 @@ final class Tools {
             guard mocks.start() else { throw ToolError("route cannot answer requests: ports \(MockServer.ports) are all in use") }
             let p = a["pattern"] as? String ?? ""
             var r: [String: Any] = ["p": p]
+            let net = a["net"] as? String
+            if let net { r["net"] = net }
             if a["global"] as? Bool == true { r["g"] = true }
             if a["doc"] as? Bool == true { r["doc"] = true }
             if let hq = a["hq"] as? [[String]] { r["hq"] = hq }
             if let hs = a["hs"] as? [[String]] { r["hs"] = hs }
             var m = MockServer.Mock()
-            if a["block"] as? Bool == true { r["k"] = "block" }
+            if net == "offline" { r["k"] = "block"; r["off"] = true }
+            else if net == "slow" { r["k"] = "lag"; r["ms"] = a["ms"] as? Int ?? 0 }
+            else if a["block"] as? Bool == true { r["k"] = "block" }
             else if let to = a["to"] as? String { r["k"] = "redirect"; r["to"] = to }
             else if a["status"] == nil, a["body"] == nil, a["body64"] == nil, a["ctype"] == nil, a["latency"] == nil, r["hq"] != nil || r["hs"] != nil {
                 r["k"] = "headers"
@@ -1379,12 +1389,19 @@ final class Tools {
             }
             if r["k"] as? String == "mock" { r["url"] = mocks.add(m) }
             added = r
-            next.removeAll { $0["p"] as? String == p }
+            // network offline/slow keep one entry each, apart from the user's own routes.
+            if let net { next.removeAll { $0["net"] as? String == net } } else { next.removeAll { $0["p"] as? String == p && $0["net"] == nil } }
             next.append(r)
-            head = "routed " + describe(r)
+            head = net == "offline" ? "t\(id) offline: the page's fetch/XHR fail, navigator.onLine is false"
+                : net == "slow" ? "t\(id) slow: the page's fetch/XHR wait \(r["ms"] as? Int ?? 0) ms before they are sent"
+                : "routed " + describe(r)
             if r["g"] as? Bool == true { head += "\n\u{1E}--global: this applies to every Safari tab, the user's too, until `unroute`, t\(id) closes or the daemon exits" }
         case "remove":
-            if let p = a["pattern"] as? String {
+            if let net = a["net"] as? String {
+                guard list.contains(where: { $0["net"] as? String == net }) else { return "t\(id) was not " + (net == "offline" ? "offline" : "slowed") }
+                next.removeAll { $0["net"] as? String == net }
+                head = net == "offline" ? "t\(id) online again" : "t\(id) no longer slowed"
+            } else if let p = a["pattern"] as? String {
                 guard list.contains(where: { $0["p"] as? String == p }) else {
                     throw ToolError("no route \(p) on t\(id)" + (list.isEmpty ? "" : "; routes: " + list.compactMap { $0["p"] as? String }.joined(separator: ", ")))
                 }

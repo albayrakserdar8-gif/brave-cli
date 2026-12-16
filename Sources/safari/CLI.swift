@@ -43,6 +43,7 @@ enum CLI {
         ("state", "[T] state save|load FILE      the site's cookies and web storage to a file (0600) and back; load reloads"),
         ("drop", "[T] drop R FILE… [--text T]   drop files (or text) onto a drop zone"),
         ("record", "T record | T record --stop     record what the user does in the tab; --stop prints it as commands"),
+        ("network", "[T] network offline|online | slow MS|fast   the page's fetch/XHR fail, or wait MS before they go"),
         ("emulate", "[T] emulate dark|light reduced-motion|motion print|screen | emulate off   fake media features for the tab"),
         ("show", "T show                        make the tab visible"),
         ("close", "T close | close --agents   (--agents: every agent tab not on screen)"),
@@ -84,7 +85,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop"], "emulate": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -384,6 +385,17 @@ enum CLI {
             if !pos.isEmpty { args["text"] = pos.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, relativeTo: cwd).standardizedFileURL.path }.joined(separator: ",") }
             args["action"] = "drop"
             return ("act", args, nil)
+        case "network":
+            switch (pos.first?.lowercased(), pos.count) {
+            case ("offline", 1): args["net"] = "offline"
+            case ("online", 1): args["net"] = "offline"; args["undo"] = true
+            case ("fast", 1): args["net"] = "slow"; args["undo"] = true
+            case ("slow", 2):
+                guard let ms = Int(pos[1]), ms > 0, ms <= 60000 else { throw bad("network slow takes milliseconds, 1-60000") }
+                args["net"] = "slow"; args["ms"] = ms
+            default: throw bad("network offline, online, slow MS or fast")
+            }
+            return ("network", args, nil)
         case "emulate":
             guard !pos.isEmpty else { throw bad("emulate needs dark, light, reduced-motion, motion, print, screen or off") }
             var f: [String: String] = [:]
