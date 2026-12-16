@@ -733,6 +733,21 @@ has "logs --id: request and response headers" '> Accept: application/json' '> X-
 has "…credentials hidden" '> Authorization: (hidden)'
 holds "…and not stored" bash -c '[[ $1 != *s3cret* ]]' _ "$OUT"
 
+# --- emulate: media features in the page's CSS and matchMedia, kept across a reload, then off
+s "$T" go "$URL/media.html" --delay 0
+MQ='return ["s","m","p","q"].map(function(i){return getComputedStyle(document.getElementById(i)).color.replace(/rgb\((\d).*/,"$1")}).join("")+" "+matchMedia("(prefers-color-scheme: light)").matches+" "+matchMedia("print").matches'
+j "$MQ"; BEFORE=$OUT
+s "$T" emulate light reduced-motion print
+like "emulate: says what it fakes" "^$T emulating light, reduced-motion, print \(1 stylesheet rewritten; matchMedia too\)$"
+j "$MQ"
+is "emulate: @media rules and matchMedia follow" '6340 true true'
+s "$T" go reload --delay 0
+j "$MQ"
+is "emulate: kept after a reload" '6340 true true'
+s "$T" emulate off
+j "$MQ"
+is "emulate off: the page's own media again" "$BEFORE"
+
 # --- intrusive: these bring Safari forward or switch the visible tab
 if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   s "$T" go "$URL/fixture.html" --delay 0

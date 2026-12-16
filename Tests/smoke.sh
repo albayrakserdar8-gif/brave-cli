@@ -56,6 +56,8 @@ parses '"background":true' t5 click e2 --background
 parses '"background":true' t5 shot --background --full
 parses '"os":true' t5 click e2 --os
 parses '"popups":true' t5 click e2 --popups
+parses '"features":{"motion":"reduce","scheme":"dark"}' t5 emulate dark reduced-motion
+parses '"off":true' t5 emulate off
 parses '"ax":true,"background":true' t5 click e2 --background --ax
 parses '"text":"--background"' t5 type -- --background
 check "background and os conflict" test "$(code t5 click e2 --os --background)" = 2

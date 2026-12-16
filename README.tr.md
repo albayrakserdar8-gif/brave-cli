@@ -118,6 +118,7 @@ Ajana doğrudan söylemen yeterli:
 | `T check R`, `T uncheck R` | Onay kutusunu ya da radyo düğmesini ayarlar; tekrar çalıştırmak güvenlidir |
 | `T pdf` | Sayfayı, DOM'unun anlık kopyasından arka planda üretilen sayfalı bir PDF olarak kaydeder |
 | `T record`, `T record --stop` | Bir sekmede yaptıklarını kaydeder, tekrar oynatılacak `safari` komutları olarak yazar |
+| `[T] emulate dark\|light reduced-motion print`, `emulate off` | Sekme için medya özelliklerini taklit eder: `@media` kuralları ve `matchMedia` (cross-origin stylesheet'ler gerçek değerde kalır) |
 | `T logs` | Konsol ve ağ kayıtları; `--id` ile yanıt gövdesi |
 | `downloads [--wait]` | Safari'nin listesinden son indirmeler; `--wait` bitmelerini bekler, sonra kaydedilen yolları yazar. İndirme başlatan bir tıklama dosyayı kendisi yazar (`· downloaded: PATH`) |
 

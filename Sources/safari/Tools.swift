@@ -21,7 +21,7 @@ func jsonString(_ value: Any) -> String {
 }
 
 final class Tools {
-    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record"]
+    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate"]
 
     /// A tab we know about. `id` is ours and stable; `pos` is where Safari has it now.
     private struct Tab {
@@ -168,6 +168,7 @@ final class Tools {
         saveState()
         pruneRoutes()
         followRoutes()
+        followMedia()
         if !dialogs.isEmpty {
             let note = dialogs.map { "⚠ dialog " + $0 }.joined(separator: "\n")
             if let i = out.lastIndex(where: { if case .text = $0 { return true } else { return false } }), case .text(let t) = out[i] {
@@ -222,6 +223,7 @@ final class Tools {
         case "record":
             let v = try page("record", a, ["stop"])
             return [.text(a["stop"] as? Bool == true ? Tools.recordLines(v).text : v)]
+        case "emulate": return [.text(try emulate(a))]
         case "highlight": return [.text(try page("highlight", a, ["ref", "selector", "x", "y", "secs", "hide"]))]
         case "js": return [.text(try js(a))]
         case "screenshot": return try screenshot(a)
@@ -1458,6 +1460,53 @@ final class Tools {
         }
     }
 
+    // MARK: emulate
+
+    /// Media features faked per tab (`emulate`), and where and when they were last sent: the page
+    /// copy lives in one site's sessionStorage, with the route lease, so it is sent again after the
+    /// tab moves to another site and renewed every routeRenew.
+    private var media: [Int: [String: String]] = [:]
+    private var mediaSent: [Int: (origin: String, at: Date)] = [:]
+
+    private func emulate(_ a: [String: Any]) throws -> String {
+        let id = try resolve(a)
+        let f = a["off"] as? Bool == true ? nil : a["features"] as? [String: String]
+        let n = try sendMedia(id, f)
+        media[id] = f
+        guard let f else { return "t\(id) emulates nothing (the page's own media again)" }
+        let names = [f["scheme"], f["motion"] == "reduce" ? "reduced-motion" : f["motion"] == nil ? nil : "motion", f["media"]].compactMap { $0 }
+        var out = "t\(id) emulating " + names.joined(separator: ", ")
+        out += " (\(n.rules) stylesheet\(n.rules == 1 ? "" : "s") rewritten"
+        if n.skipped > 0 { out += "; \(n.skipped) cross-origin left as they are" }
+        return out + "; matchMedia too)"
+    }
+
+    /// Sends the tab's media features (nil: none) to main.js in its page. Rewritten and skipped sheets.
+    @discardableResult
+    private func sendMedia(_ id: Int, _ f: [String: String]?) throws -> (rules: Int, skipped: Int) {
+        let payload: Any = f.map { ["f": $0, "t": Int(Tools.routeLease * 1000)] as [String: Any] } ?? NSNull()
+        let r = try exec(id, Tools.mainCall("setMedia", [payload]))
+        guard let j = (try? JSONSerialization.jsonObject(with: Data(r.utf8))) as? [String: Any] else {
+            throw ToolError("This page has no main.js from the Safari CLI Bridge extension (reload the tab, or rebuild the extension with Extension/build.sh).")
+        }
+        if let e = j["e"] as? String { throw ToolError(e.contains("setMedia") ? "The extension's main.js predates emulate; rebuild it with Extension/build.sh, then reload the tab." : e) }
+        let v = j["v"] as? [String: Any] ?? [:]
+        mediaSent[id] = f == nil ? nil : (Tools.origin(tabs[id]?.url) ?? "", Date())
+        return (v["r"] as? Int ?? 0, v["s"] as? Int ?? 0)
+    }
+
+    /// After each call: tabs that moved to another site get their media features again (a page
+    /// loaded since started without them), and long-lived ones a fresh lease.
+    private func followMedia() {
+        for (id, f) in media {
+            guard let t = tabs[id] else { media[id] = nil; mediaSent[id] = nil; continue }
+            let o = Tools.origin(t.url) ?? ""
+            if let s = mediaSent[id], s.origin == o, Date().timeIntervalSince(s.at) < Tools.routeRenew { continue }
+            if blocked.contains(id) { continue }
+            _ = try? sendMedia(id, f)
+        }
+    }
+
     /// Between calls that name the tab: asks its page (wherever the tab is now, the user may
     /// have moved it) to renew the copy we name and drop any other. Runs main.js's check
     /// directly, without the agent (nothing injected, no dialogs taken). A routed page left
@@ -1491,7 +1540,7 @@ final class Tools {
     func shutdown(budget: TimeInterval) {
         let end = Date().addingTimeInterval(budget)
         func left() -> Double { min(1, end.timeIntervalSinceNow) }
-        let ids = Set(routeTag.keys).union(routeCopies.keys).filter { tabs[$0] != nil }.sorted()
+        let ids = Set(routeTag.keys).union(routeCopies.keys).union(media.keys).filter { tabs[$0] != nil }.sorted()
         let rules = !networkRules().isEmpty
         guard (!ids.isEmpty || rules), bridge.connected else { return }
         var cleared = 0
@@ -1509,6 +1558,7 @@ final class Tools {
                 func run(_ code: String) -> String? {
                     (try? bridge.call("run", ["w": pos.w, "i": pos.i, "n": -1, "u": "*", "x": x, "code": code], timeout: left()))?["ok"] as? String
                 }
+                if media[id] != nil { _ = run(Tools.mainCall("setMedia", [NSNull()])) }
                 guard let r = run(Tools.mainCall("rchk", ["", session + "."])) else { continue }
                 if r.hasPrefix("{\"v\"") { cleared += 1 }
                 else if r.hasPrefix("{\"e\""), run(Tools.mainCall("setRoutes", [[Any]()])) != nil { cleared += 1 }

@@ -36,6 +36,32 @@ M.setRoutes=function(d){var a=Array.isArray(d);if(d!=null){var l=a?d:d.l,t=a?LEA
 // a minute). With mine (a daemon that is exiting), only copies whose tag starts with it go.
 M.rchk=function(t,mine){var c=M.R;if(c&&c.o!==t){if(!mine||c.o.indexOf(mine)===0)rput(c=null)}
   else if(c&&c.x-DN()<c.t-60000){c.x=DN()+c.t;rput(c)}return c?c.o:''};
+// safari emulate: prefers-color-scheme, prefers-reduced-motion and the print media type, faked
+// for this tab on one site (sessionStorage {f: {scheme, motion, media}, x: lease end}). Media
+// queries are rewritten: a matched feature becomes (min-width:0px), an unmatched one
+// (max-width:0px), in matchMedia and in the @media rules of stylesheets the page may read
+// (cross-origin ones cannot be read and stay). Without the key nothing is installed.
+var MK='__smcp_media',MQT='(min-width:0px)',MQF='(max-width:0px)',morig=new WeakMap(),mhooked=0,mobs=null;M.E=null;
+function mrw(q){var f=M.E&&M.E.f;q=String(q);if(!f)return q;
+  if(f.scheme)q=q.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi,function(_,v){return v.toLowerCase()===f.scheme?MQT:MQF});
+  if(f.motion)q=q.replace(/\(\s*prefers-reduced-motion\s*:\s*(reduce|no-preference)\s*\)/gi,function(_,v){return(v.toLowerCase()==='reduce')===(f.motion==='reduce')?MQT:MQF});
+  if(f.media)q=q.split(',').map(function(p){return p.replace(/(^|\s)(print|screen)(?=\s|$)/i,function(_,s,t){return s+(t.toLowerCase()===f.media?'all':'all and '+MQF)})}).join(',');
+  return q}
+function mtext(o,ml){if(!ml)return;try{if(!morig.has(o))morig.set(o,ml.mediaText);var w=mrw(morig.get(o));if(ml.mediaText!==w)ml.mediaText=w}catch(e){}}
+function mrules(l,n){for(var i=0;i<l.length;i++){var r=l[i];if(r.media&&(r.type===4||r.type===3))mtext(r,r.media);if(r.type===3&&r.styleSheet)n.s+=msheet(r.styleSheet,n)?0:1;if(r.cssRules)mrules(r.cssRules,n)}}
+function msheet(sh,n){var l;try{l=sh.cssRules}catch(e){return false}if(sh.media&&sh.media.length)mtext(sh,sh.media);mrules(l,n);n.r++;return true}
+function mapply(){var n={r:0,s:0},a=[].slice.call(document.styleSheets).concat(document.adoptedStyleSheets||[]);a.forEach(function(sh){if(!msheet(sh,n))n.s++});return n}
+function mset(c){M.E=c&&c.x>DN()&&c.f?c:null;
+  if(M.E&&!mhooked){mhooked=1;var mm=window.matchMedia;window.matchMedia=function(q){return mm.call(window,mrw(q))};
+    // Stylesheets added later (<style>, <link> once loaded).
+    mobs=new MutationObserver(function(rs){if(!M.E)return;rs.forEach(function(r){[].forEach.call(r.addedNodes,function(e){if(e.tagName==='LINK')e.addEventListener('load',mapply,{once:true});else if(e.tagName==='STYLE')mapply()})})});
+    mobs.observe(document,{childList:true,subtree:true});addEventListener('DOMContentLoaded',function(){if(M.E)mapply()});addEventListener('load',function(){if(M.E)mapply()})}
+  return mhooked?mapply():{r:0,s:0}}
+try{var m0=sessionStorage.getItem(MK);if(m0){var c0=JSON.parse(m0);if(c0&&c0.x>DN())mset(c0);else sessionStorage.removeItem(MK)}}catch(e){}
+addEventListener('storage',function(e){if(e.key===MK)try{if(e.storageArea===sessionStorage)mset(JSON.parse(e.newValue||'null'))}catch(x){}});
+// d: {f, t: lease in ms} from the daemon, or null to stop. Returns what it rewrote.
+M.setMedia=function(d){var c=d&&d.f?{f:d.f,x:DN()+(+d.t||LEASE)}:null;try{c?sessionStorage.setItem(MK,JSON.stringify(c)):sessionStorage.removeItem(MK)}catch(e){}
+  var n=mset(c);return{r:n.r,s:n.s,on:!!M.E}};
 function hdrs(h,list){list.forEach(function(x){x[1]===''?h.delete(x[0]):h.set(x[0],x[1])});return h}
 // A CSS selector that finds e alone: test hooks and stable ids first, then a short path.
 function selOf(e){var root=e.getRootNode(),one=function(s){try{var m=root.querySelectorAll(s);return m.length===1&&m[0]===e}catch(x){return false}};
