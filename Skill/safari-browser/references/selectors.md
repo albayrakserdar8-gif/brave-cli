@@ -36,13 +36,14 @@ Refs inside frames (`f1e4`) cannot be `el`: js runs in the top page.
 
 ## Window size (responsive checks)
 
-`resize` sets the viewport, and only in a window that holds nothing but your tabs, so the user's windows keep their size:
+`resize` sets the viewport of a tab you opened. It resizes the whole window, so a tab that shares one first moves into a window of its own; the user's windows keep their size:
 
 ```bash
-safari open URL --window --id-only   # → t7, in a separate window
-safari t7 resize 390 844            # → t7 viewport 390x844
+safari t7 resize 390 844   # → moved t7 to a window of its own · t7 viewport 390x844
 safari t7 shot --background
 ```
+
+The page sees a narrow desktop Safari: no phone user agent, no touch.
 
 ## Cleaning up
 

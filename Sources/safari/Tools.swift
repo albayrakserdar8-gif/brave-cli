@@ -1643,10 +1643,25 @@ final class Tools {
         guard let w = a["width"] as? Int, let h = a["height"] as? Int else { throw ToolError("width and height required") }
         let id = try resolve(a)
         try sync()
-        guard let t = tabs[id] else { throw gone(id) }
-        let others = tabs.values.filter { $0.pos.wid == t.pos.wid && !opened.contains($0.id) }
-        if !others.isEmpty {
-            throw ToolError("t\(id) shares a window with tabs that are not yours; open one with `safari open URL --window` and resize that.")
+        guard var t = tabs[id] else { throw gone(id) }
+        // Resizing resizes the whole window: a tab that shares one with the user's tabs (or with
+        // other agent tabs) first moves into a window of its own.
+        var moved = ""
+        if tabs.values.contains(where: { $0.pos.wid == t.pos.wid && $0.id != id }) {
+            guard opened.contains(id) else {
+                throw ToolError("t\(id) is not a tab safari opened; resizing would resize the user's window. Open one with `safari open URL` and resize that.")
+            }
+            guard !t.priv else {
+                throw ToolError("t\(id) is a private tab in a shared window; open one with `safari open URL --private --window` and resize that.")
+            }
+            let cur = try live(id)
+            guard try safari.moveToWindow(cur.pos, xid: cur.xid) else {
+                throw ToolError("The Safari CLI Bridge extension is out of date and cannot move tabs; rebuild it with Extension/build.sh, or use `safari open URL --window`.")
+            }
+            try sync()
+            guard let now = tabs[id] else { throw gone(id) }
+            t = now
+            moved = "moved t\(id) to a window of its own · "
         }
         func size() throws -> [Int] {
             let v = try exec(id, "[outerWidth,outerHeight,innerWidth,innerHeight].join(',')").split(separator: ",").compactMap { Int($0) }
@@ -1676,7 +1691,7 @@ final class Tools {
             v = try settled()
         }
         let note = v[2] == w && v[3] == h ? "" : " (asked \(w)x\(h); the screen or Safari's minimum size limits it)"
-        return "t\(id) viewport \(v[2])x\(v[3])" + note
+        return moved + "t\(id) viewport \(v[2])x\(v[3])" + note
     }
 
     /// A new private window: through the extension if Safari lets it, else File > New Private

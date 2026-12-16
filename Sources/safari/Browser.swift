@@ -174,6 +174,17 @@ final class ExtBrowser {
     func agents(_ xids: [Int]) { _ = try? bridge.call("agents", ["x": xids], timeout: 3) }
     var generation: Int { bridge.generation }
 
+    /// Moves the tab into a new background window of its own. false when the extension predates the op.
+    func moveToWindow(_ tab: TabRef, xid: Int?) throws -> Bool {
+        do {
+            let r = try bridge.call("movewin", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 8)
+            if r["stale"] != nil { throw ToolError("The tab moved while safari was moving it; run `safari tabs` and retry.") }
+            return true
+        } catch let e as ToolError where e.msg.hasPrefix("unknown op") {
+            return false
+        }
+    }
+
     func resize(_ wid: Int, width: Int, height: Int) throws -> Bool {
         do {
             _ = try bridge.call("resize", ["w": wid, "width": width, "height": height])

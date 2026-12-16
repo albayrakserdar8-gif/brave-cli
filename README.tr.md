@@ -111,7 +111,7 @@ Ajana doğrudan söylemen yeterli:
 | `T locator R`, `T highlight R` | R için sayfa yüklemelerinden sonra da geçerli bir CSS seçici; senin ekranında R'nin çevresine çerçeve |
 | `T js KOD [R]` | Sayfada JavaScript çalıştırır (async işlev gövdesi, 15 sn sınırı; `-` stdin'den okur); koddan sonra verilen öğe kodda `el` olur |
 | `T shot [--full]` | Görünüm alanının, bir öğenin, bir bölgenin ya da bütün sayfanın JPEG'i; dosya yolunu yazar |
-| `T resize G Y` | Görünüm alanı boyutu; yalnızca ajan sekmelerinden oluşan bir pencerede |
+| `T resize G Y` | Bir ajan sekmesinin görünüm alanı boyutu; pencereyi paylaşan sekme önce kendi penceresine taşınır (telefon user agent'ı ve dokunma yok) |
 | `T route DESEN`, `T unroute` | Sekmenin fetch/XHR isteklerini taklit eder (`--status`, `--body`, `--resp-header`, `--delay`), `--block` ile engeller, `--redirect` ile yönlendirir ya da `--header` ile başlıklarını değiştirir. `--global` aynısını her tür istek için, bütün sekmelerde yapar; `--doc` sayfanın kendisini ekler |
 | `T storage`, `T cookies` | localStorage/sessionStorage'ı ya da sitenin çerezlerini listeler, okur, yazar, siler (HttpOnly çerezler de) |
 | `T state save\|load DOSYA` | Sitenin çerezlerini ve web depolamasını bir dosyaya (izin 0600) yazar ve geri yükler |

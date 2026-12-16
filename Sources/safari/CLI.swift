@@ -46,7 +46,7 @@ enum CLI {
         ("emulate", "[T] emulate dark|light reduced-motion|motion print|screen | emulate off   fake media features for the tab"),
         ("show", "T show                        make the tab visible"),
         ("close", "T close | close --agents   (--agents: every agent tab not on screen)"),
-        ("resize", "[T] resize W H               viewport size, in a window of agent tabs only (open --window)"),
+        ("resize", "[T] resize W H               viewport size of a tab you opened (moves it to its own window first)"),
         ("downloads", "downloads [--wait] [--timeout S]   recent downloads; --wait until one finishes"),
         ("rate", "rate [SITE [S|off|reset]]    pace page loads per site (S: seconds, e.g. 10 or 8-14; reset ends a hold)"),
         ("status", "status                       daemon and extension state"),

@@ -733,6 +733,16 @@ has "logs --id: request and response headers" '> Accept: application/json' '> X-
 has "…credentials hidden" '> Authorization: (hidden)'
 holds "…and not stored" bash -c '[[ $1 != *s3cret* ]]' _ "$OUT"
 
+# --- resize: an agent tab that shares a window moves into its own first; the other tab keeps its size
+s open "$URL/frame.html#resize" --id-only --delay 0
+RZ=$OUT; TABS+=("$RZ")
+j 'return innerWidth'; W0=$OUT
+s "$RZ" resize 390 844
+like "resize moves a tab that shares a window, then sizes it" "^moved $RZ to a window of its own · $RZ viewport 390x844"
+j 'return innerWidth'
+is "…the other tab keeps its width" "$W0"
+s "$RZ" close; [ "$RC" = 0 ] && forget "$RZ"
+
 # --- emulate: media features in the page's CSS and matchMedia, kept across a reload, then off
 s "$T" go "$URL/media.html" --delay 0
 MQ='return ["s","m","p","q"].map(function(i){return getComputedStyle(document.getElementById(i)).color.replace(/rgb\((\d).*/,"$1")}).join("")+" "+matchMedia("(prefers-color-scheme: light)").matches+" "+matchMedia("print").matches'

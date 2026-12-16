@@ -260,6 +260,22 @@ const ops = {
     return { ok: out, n: bornN };
   },
   async agents(m, port) { if (m.x && m.x.length) agentTabs.set(port, new Set(m.x)); else agentTabs.delete(port); return { ok: 1 }; },
+  // A tab moved into a new window of its own (safari resize, which must not resize the user's
+  // windows). Safari may ignore createData.tabId: then a blank window, the move, and its blank tab closed.
+  async movewin(m) {
+    const t = await tabAt(m); if (!t) return { stale: 1 };
+    let w = null;
+    try { w = await browser.windows.create({ tabId: t.id, focused: false }); } catch (e) { w = null; }
+    if (!w || !(w.tabs || []).some((x) => x.id === t.id)) {
+      if (w) await browser.windows.remove(w.id).catch(() => {});
+      w = await browser.windows.create({ focused: false });
+      const blank = (w.tabs || []).map((x) => x.id);
+      await browser.tabs.move(t.id, { windowId: w.id, index: 0 });
+      for (const b of blank) if (b !== t.id) await browser.tabs.remove(b).catch(() => {});
+    }
+    const now = await browser.tabs.get(t.id);
+    return { w: now.windowId, i: now.index + 1 };
+  },
   async resize(m) { await browser.windows.update(m.w, { width: m.width, height: m.height }); return { ok: 1 }; },
   async shot(m) { return { ok: await browser.tabs.captureVisibleTab(m.w, { format: 'jpeg', quality: 85 }) }; },
 };

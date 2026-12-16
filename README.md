@@ -109,7 +109,7 @@ Just ask the agent:
 | `T locator R`, `T highlight R` | A CSS selector for R that lasts across page loads; a box around R in your view |
 | `T js CODE [R]` | Run JavaScript in the page (async function body, 15 s limit; `-` reads stdin); an element after the code is `el` |
 | `T shot [--full]` | JPEG of the viewport, an element, a region or the whole page; prints its path |
-| `T resize W H` | Viewport size, in a window that holds only agent tabs |
+| `T resize W H` | Viewport size of an agent tab; one that shares a window first moves into its own (no phone user agent or touch) |
 | `T route PATTERN`, `T unroute` | Mock the tab's fetch/XHR (`--status`, `--body`, `--resp-header`, `--delay`), `--block` or `--redirect` them, or change their `--header`s. `--global` does the same for every kind of request, in every tab; `--doc` adds the page itself |
 | `T storage`, `T cookies` | List, get, set or delete localStorage/sessionStorage, or the site's cookies (HttpOnly too) |
 | `T state save\|load FILE` | The site's cookies and web storage to a file (mode 0600) and back |
