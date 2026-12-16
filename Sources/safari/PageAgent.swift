@@ -673,11 +673,25 @@ enum PageAgent {
       if(fill){if(inp)el.select();else getSelection().selectAllChildren(el)}
       else if(inp)try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}
       else{var g=getSelection();g.selectAllChildren(el);g.collapseToEnd()}
-      var before=inp?el.value:null,ok=false;
-      try{ok=text?document.execCommand('insertText',false,text):(fill?document.execCommand('delete'):true)}catch(e){}
-      if(inp){var want=fill?text:before+text;if(!ok||el.value!==want&&el.value===before)setv(el,want)}
-      else if(!ok)el.textContent=(fill?'':el.textContent)+text;
-      return(fill?'filled ':'typed into ')+desc(el)+(inp?state(el):' ='+JSON.stringify(clip(el.innerText,60)))}
+      var before=inp?el.value:null,ok=false,keys=!fill&&text&&text.length<=500,held=0;
+      // type sends each character as keys (keydown, keypress, the insertion, keyup), as a person
+      // typing would, so key handlers (suggestions, masks) run; a key the page cancels is not typed.
+      if(keys)held=typeKeys(el,text);
+      else{try{ok=text?document.execCommand('insertText',false,text):(fill?document.execCommand('delete'):true)}catch(e){}
+        if(inp){var want=fill?text:before+text;if(!ok||el.value!==want&&el.value===before)setv(el,want)}
+        else if(!ok)el.textContent=(fill?'':el.textContent)+text}
+      return(fill?'filled ':'typed into ')+desc(el)+(inp?state(el):' ='+JSON.stringify(clip(el.innerText,60)))+
+        (held?' ('+held+' key'+(held>1?'s':'')+' cancelled by the page)':'')+(!fill&&text.length>500?' (over 500 chars: typed at once, no key events)':'')}
+    function typeKeys(el,text){var held=0;
+      Array.from(text).forEach(function(ch){var k=ch==='\n'?'Enter':ch,i=kinit(k,{bubbles:true,cancelable:true,composed:true,view:window});
+        if(ch!==ch.toLowerCase())i.shiftKey=true;
+        var go=el.dispatchEvent(new KeyboardEvent('keydown',i));
+        if(go)go=el.dispatchEvent(new KeyboardEvent('keypress',i));
+        if(go){if(!(k==='Enter'&&el.tagName==='INPUT'))keydef(el,k,i)}else held++;
+        el.dispatchEvent(new KeyboardEvent('keyup',i))});
+      return held}
+    function kinit(k,i){i.key=k;i.code=k===' '?'Space':k.length===1?(/[0-9]/.test(k)?'Digit'+k:/[a-z]/i.test(k)?'Key'+k.toUpperCase():''):k.length>2?k:'';
+      i.keyCode=i.which=KC[k]||(k.length===1?k.toUpperCase().charCodeAt(0):0);return i}
     var KC={Enter:13,Tab:9,Escape:27,Backspace:8,Delete:46,' ':32,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
     var KN={space:' ',return:'Enter',esc:'Escape',left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',del:'Delete',pgup:'PageUp',pgdn:'PageDown'};
     Object.keys(KC).forEach(function(k){KN[k.toLowerCase()]=k});
@@ -686,8 +700,7 @@ enum PageAgent {
       var ps=String(a.key||'').split('+'),k=ps.pop()||'+',i={bubbles:true,cancelable:true,composed:true,view:window};
       if(k.length>1)k=KN[k.toLowerCase()]||k;
       ps.forEach(function(p){p=p.toLowerCase();i[p==='cmd'||p==='meta'?'metaKey':p==='ctrl'?'ctrlKey':p==='alt'||p==='option'?'altKey':'shiftKey']=true});
-      i.key=k;i.code=k===' '?'Space':k.length===1?(/[0-9]/.test(k)?'Digit'+k:'Key'+k.toUpperCase()):k;
-      i.keyCode=i.which=KC[k]||(k.length===1?k.toUpperCase().charCodeAt(0):0);
+      kinit(k,i);
       var go=el.dispatchEvent(new KeyboardEvent('keydown',i));
       if(go&&(k.length===1||k==='Enter'))go=el.dispatchEvent(new KeyboardEvent('keypress',i))&&go;
       if(go&&k==='Enter'&&el.tagName==='INPUT'&&el.form){if(el.form.requestSubmit)el.form.requestSubmit();else el.form.submit()}
@@ -750,8 +763,8 @@ enum PageAgent {
         return' (caret '+el.selectionStart+(el.selectionEnd!==el.selectionStart?'-'+el.selectionEnd:'')+'/'+L+')'}
       if(k==='Enter'){if(el.tagName==='INPUT')return'';try{ok=document.execCommand(inp?'insertText':'insertParagraph',false,'\n')}catch(e){}
         if(inp&&!ok)setv(el,el.value+'\n');return val()}
-      if(k.length===1){try{ok=document.execCommand('insertText',false,k)}catch(e){}
-        if(inp&&el.value===before){var s=el.selectionStart==null?el.value.length:el.selectionStart,e=el.selectionEnd==null?s:el.selectionEnd;setv(el,el.value.slice(0,s)+k+el.value.slice(e));try{el.setSelectionRange(s+1,s+1)}catch(x){}}
+      if(Array.from(k).length===1){try{ok=document.execCommand('insertText',false,k)}catch(e){}
+        if(inp&&el.value===before){var s=el.selectionStart==null?el.value.length:el.selectionStart,e=el.selectionEnd==null?s:el.selectionEnd;setv(el,el.value.slice(0,s)+k+el.value.slice(e));try{el.setSelectionRange(s+k.length,s+k.length)}catch(x){}}
         return val()}
       return''}
     function pick(a){var el=need(a).el,want=String(a.text==null?'':a.text);

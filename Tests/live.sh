@@ -273,6 +273,11 @@ s "$T" type "$NAME" 'hi'
 is "type into a field" "typed into $NAME textbox \"Name\" =\"hi\""
 s "$T" type ' there.'
 is "type without a ref goes to the focused field" "typed into $NAME textbox \"Name\" =\"hi there.\""
+j 'var f=document.forms.f.name,k=[];f.addEventListener("keydown",function h(e){k.push(e.key);if(e.key==="q")e.preventDefault()});window.__k=k;f.value="";return 1'
+s "$T" type "$NAME" 'aqB'
+is "type: a key the page cancels is not typed" "typed into $NAME textbox \"Name\" =\"aB\" (1 key cancelled by the page)"
+j 'return window.__k.join(",")'
+is "type sends a keydown per character" 'a,q,B'
 s "$T" key cmd+a "$NAME"
 is "key cmd+a selects the field's text" "key cmd+a (all selected)"
 s "$T" key Backspace "$NAME"

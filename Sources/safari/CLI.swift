@@ -23,7 +23,7 @@ enum CLI {
         ("fill", "[T] fill R TEXT | fill R=V R2=V2 …  (true/false for checkboxes) [--submit] [--os|--background [--ax]]   --submit: then Enter"),
         ("check", "[T] check R | uncheck R      set a checkbox or radio (safe to repeat)"),
         ("uncheck", "[T] uncheck R"),
-        ("type", "[T] type [R] TEXT [--submit] [--os|--background]   append; without R into the focused field"),
+        ("type", "[T] type [R] TEXT [--submit] [--os|--background]   append key by key; without R into the focused field"),
         ("select", "[T] select R OPTION | select R TEXT   (option of a <select>; text in a field or editor)"),
         ("key", "[T] key KEY [R] [--os|--background]        Enter, Escape, cmd+a, shift+Tab…"),
         ("scroll", "[T] scroll [DY] [R] [--os|--background]"),

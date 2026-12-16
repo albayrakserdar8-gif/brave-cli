@@ -8,7 +8,7 @@
 
 ## Fields
 
-- `safari t5 fill e4="Ada Lovelace" e5=Large e6=true --background` sets text, a select option and a checkbox. `fill` replaces, `type` appends. Preserve existing filters.
+- `safari t5 fill e4="Ada Lovelace" e5=Large e6=true --background` sets text, a select option and a checkbox. `fill` replaces at once; `type` appends key by key (suggestion lists react). Preserve existing filters.
 - `check e6` / `uncheck e6` are repeatable. `click` toggles. To clear a radio choose another.
 - `· also changed: …` lists fields the page changed (autofill, resets): check them before submitting.
 - Some fields commit only when you leave them (cart quantities): `fill e7 2 && key Tab e7`, then check the result.
