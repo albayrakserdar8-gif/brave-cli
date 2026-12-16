@@ -26,11 +26,11 @@ safari t5 logs --errors        # or --warn
 safari t5 logs --new           # only lines since your last logs call
 safari t5 logs --net           # requests, with ids like n4
 safari t5 logs --net -p .jpg   # images, scripts and styles only with -p (a plain substring)
-safari t5 logs --id n4         # one response body
+safari t5 logs --id n4         # one request: headers both ways, request body, response body
 safari t5 logs --clear
 ```
 
 - `ERR` means no response was seen (aborted, blocked or served from cache), not always a failure: an image can be `ERR` and still show. Check a suspect image with `js 'el.naturalWidth' e5` (0 = broken).
-- Console capture starts at safari's first command on a page, then from the start of later same-site loads in that tab. For earlier lines: run a command, `go reload`, `logs`. Request capture starts when the page opens (pages from before the extension need a reload).
+- In tabs from `open` (and popups they open), console capture starts as each page commits; very early inline output can still be missed, and the note says how many ms in it started. In other tabs it starts at safari's first command, then with each later same-site load. For earlier lines: `go reload`, then `logs`. Request capture starts when the page opens (pages from before the extension need a reload).
 - After an action, `· failed: n7 POST 400 …` already names failed requests; `logs --id n7` shows the body.
-- Bodies: first 4000 chars; streamed responses keep none. Console objects are a short preview.
+- Bodies: first 4000 chars (request bodies 1000); streamed responses keep none. Credential headers (Authorization, Cookie, tokens) show as `(hidden)`. Console objects are a short preview.

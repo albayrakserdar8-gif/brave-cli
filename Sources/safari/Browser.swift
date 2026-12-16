@@ -154,6 +154,21 @@ final class ExtBrowser {
         }
     }
 
+    /// Tabs Safari created after counter `after` (nil: none, just the counter), and the counter now.
+    /// `opener` is -1 when Safari does not say. nil when the extension predates the op.
+    func born(after: Int?) -> (list: [(xid: Int, wid: Int, opener: Int, url: String)], n: Int)? {
+        guard let r = try? bridge.call("born", ["after": after ?? Int(Int32.max)], timeout: 3), let n = r["n"] as? Int else { return nil }
+        let list = (r["ok"] as? [[String: Any]] ?? []).compactMap { b -> (Int, Int, Int, String)? in
+            guard let x = b["x"] as? Int, let w = b["w"] as? Int else { return nil }
+            return (x, w, b["o"] as? Int ?? -1, b["u"] as? String ?? "")
+        }
+        return (list.map { (xid: $0.0, wid: $0.1, opener: $0.2, url: $0.3) }, n)
+    }
+
+    /// Tells the extension which tabs are this daemon's, so their pages are armed as they commit.
+    func agents(_ xids: [Int]) { _ = try? bridge.call("agents", ["x": xids], timeout: 3) }
+    var generation: Int { bridge.generation }
+
     func resize(_ wid: Int, width: Int, height: Int) throws -> Bool {
         do {
             _ = try bridge.call("resize", ["w": wid, "width": width, "height": height])

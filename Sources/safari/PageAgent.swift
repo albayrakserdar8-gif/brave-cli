@@ -117,6 +117,17 @@ enum PageAgent {
     // Bodies of text/JSON responses, kept for the last 50 requests.
     var BOD=new Map(),TXT=/json|text|xml|javascript|html|csv/i,STREAM=/event-stream|ndjson|jsonl|json-seq|x-mixed-replace|grpc/i;
     function keep(id,ct,b){if(!TXT.test(ct||''))return;BOD.set(id,{c:ct,b:String(b).slice(0,4000)});if(BOD.size>50)BOD.delete(BOD.keys().next().value)}
+    // Headers both ways and the start of the request body, for logs --id; the last 50 requests.
+    // Credentials never get stored: such header values are kept as (hidden).
+    var HD=new Map(),SECRET=/^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth.*|x-csrf.*|x-xsrf.*)$|token|secret|passw|session/i;
+    function hl(k,v){return cut(k,60)+': '+(SECRET.test(k)?'(hidden)':cut(v,200))}
+    function hlist(h){var o=[];try{if(!h)return o;if(typeof h.forEach==='function'&&!Array.isArray(h))h.forEach(function(v,k){if(o.length<20)o.push(hl(k,v))});
+      else if(Array.isArray(h))h.slice(0,20).forEach(function(x){o.push(hl(String(x[0]),String(x[1])))});else Object.keys(h).slice(0,20).forEach(function(k){o.push(hl(k,String(h[k])))})}catch(e){}return o}
+    function bhead(b){try{if(b==null)return'';if(typeof b==='string')return cut(b,1000);if(b instanceof URLSearchParams)return cut(b.toString(),1000);
+      if(typeof FormData!=='undefined'&&b instanceof FormData){var k=[];b.forEach(function(v,n){if(k.length<20)k.push(n)});return'(form data: '+k.join(', ')+')'}
+      if(typeof Blob!=='undefined'&&b instanceof Blob)return'(blob, '+b.size+' bytes)';if(b instanceof ArrayBuffer||ArrayBuffer.isView(b))return'(binary, '+b.byteLength+' bytes)';
+      if(typeof ReadableStream!=='undefined'&&b instanceof ReadableStream)return'(stream)';return'('+(b.constructor&&b.constructor.name||typeof b)+')'}catch(e){return'?'}}
+    function hput(id,k,v){try{var e=HD.get(id);if(!e){e={};HD.set(id,e);if(HD.size>50)HD.delete(HD.keys().next().value)}e[k]=v}catch(x){}}
     // Reads at most ~4000 chars from a clone of r. Streams (SSE, ndjson) are never cloned: a
     // clone tees the body, and an unread or endless branch would hold it all in memory.
     // Cancelling the clone's branch of the tee leaves the page's own branch running.
@@ -130,7 +141,7 @@ enum PageAgent {
     // The console hook goes in only on pages safari has touched (armed, see below): a wrapper makes
     // the Web Inspector attribute every console line to main.js, so ordinary browsing never gets it.
     var booted=0;
-    function hookCon(){if(M.con)return false;M.con=[];M.late=booted;
+    function hookCon(){if(M.con)return false;M.con=[];M.late=booted?Math.max(1,Math.round(performance.now())):0;
       ['log','info','warn','error','debug'].forEach(function(l){var o=console[l];console[l]=function(){
         try{var n=arguments.length,t=[].slice.call(arguments,0,20).map(fmt).join(' ');push(M.con,l+' '+cut(n>20?t+' …':t,2000))}catch(e){}return o.apply(console,arguments)}});
       addEventListener('error',function(e){push(M.con,'exception '+cut(e.message||(e.target&&(e.target.src||e.target.href))||'',1000)+(e.filename?' @'+cut(e.filename.slice(e.filename.lastIndexOf('/')+1),200)+':'+e.lineno:''))},true);
@@ -147,24 +158,30 @@ enum PageAgent {
           var to=dest(rt);if(to)args=[i instanceof Request?new Request(to,i):to,o];
           if(rt.r.hq){var h=hdrs(new Headers((o&&o.headers)||(i instanceof Request?i.headers:undefined)),rt.r.hq);args=[args[0],Object.assign({},o,{headers:h})]}}
         var hs=rt&&rt.r.k==='headers'&&rt.r.hs;
-        return f.apply(this,args).then(function(r){if(hs)r=new Response(r.body,{status:r.status,statusText:r.statusText,headers:hdrs(new Headers(r.headers),hs)});
+        try{var q0=args[1]||{},rq=i instanceof Request?i:null;hput(id,'q',hlist(q0.headers||(rq&&rq.headers)));hput(id,'qb',q0.body!=null?bhead(q0.body):rq&&rq.body?'(request body not read)':'')}catch(e){}
+        return f.apply(this,args).then(function(r){try{hput(id,'s',hlist(r.headers))}catch(e){}if(hs)r=new Response(r.body,{status:r.status,statusText:r.statusText,headers:hdrs(new Headers(r.headers),hs)});
           push(M.net,id+' '+m+' '+r.status+' '+u+' '+Math.round(performance.now()-t)+'ms'+tag);
           try{var ct=r.headers.get('content-type');if(TXT.test(ct||''))keepHead(id,ct,r)}catch(e){}return r},
           function(e){try{push(M.net,id+' '+m+' ERR '+u+' '+cut(e,200))}catch(x){push(M.net,id+' '+m+' ERR '+u)}throw e})};
-      var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send;
+      var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send,xh=XMLHttpRequest.prototype.setRequestHeader;
+      XMLHttpRequest.prototype.setRequestHeader=function(k,v){try{(this.__h||(this.__h=[])).length<20&&this.__h.push([String(k),String(v)])}catch(e){}return xh.apply(this,arguments)};
       XMLHttpRequest.prototype.open=function(m,u){this.__q=[m,cut(u,2000)];var rt=route(u),a=[].slice.call(arguments);this.__rt=rt;
         if(rt){var to=dest(rt);if(to)a[1]=to}return xo.apply(this,a)};
       XMLHttpRequest.prototype.send=function(){var x=this,t=performance.now(),id='n'+(++M.nn),rt=x.__rt;
         if(rt&&rt.r.k==='block'){push(M.net,id+' '+x.__q[0]+' ERR '+x.__q[1]+' 0ms (blocked)');setTimeout(function(){['error','loadend'].forEach(function(e){x.dispatchEvent(new ProgressEvent(e))})},0);return}
         if(rt&&rt.r.hq)rt.r.hq.forEach(function(h){if(h[1]!=='')try{x.setRequestHeader(h[0],h[1])}catch(e){}});
-        var q=x.__q;x.addEventListener('loadend',function(){if(!q)return;
+        var q=x.__q;try{hput(id,'q',hlist(x.__h||[]));hput(id,'qb',bhead(arguments[0]))}catch(e){}
+        x.addEventListener('loadend',function(){if(!q)return;try{hput(id,'s',(x.getAllResponseHeaders()||'').trim().split(/\r?\n/).filter(Boolean).slice(0,20).map(function(l){var i=l.indexOf(':');return hl(l.slice(0,i).trim(),l.slice(i+1).trim())}))}catch(e){}
           try{push(M.net,id+' '+q[0]+' '+(x.status||'ERR')+' '+q[1]+' '+Math.round(performance.now()-t)+'ms'+(rt?' (mocked)':''));var ct=x.getResponseHeader('content-type');if((x.responseType===''||x.responseType==='text')&&TXT.test(ct||''))keep(id,ct,x.responseText)}catch(e){}},{once:true});return xs.apply(this,arguments)};
       return true}
     var STATIC=/^(img|css|link|script|font|video|audio|image|icon|stylesheet|media)$/;
     function logs(a){hookCon();var net=a.kind==='network'||!!a.id,fresh=!net&&M.late,kind=net?'net':'con',arr=net?M.net:M.con,note='';if(fresh)M.late=0;
       if(net&&a.id){var b=BOD.get(a.id),l=M.net.find(function(x){return x.indexOf(a.id+' ')===0});
         if(!l)throw new Error('no request '+a.id+' in the log');
-        return clip(l,300)+(b?'\n'+b.c+'\n'+b.b.slice(0,(a.limit||40)*100):'\n(no body kept: only text/JSON bodies of the last 50 requests)')}
+        var h=HD.get(a.id)||{},out=clip(l,300);
+        (h.q||[]).forEach(function(x){out+='\n> '+x});if(h.qb)out+='\n> body: '+h.qb;
+        (h.s||[]).forEach(function(x){out+='\n< '+x});
+        return out+(b?'\n'+b.c+'\n'+b.b.slice(0,(a.limit||40)*100):'\n(no body kept: only text/JSON bodies of the last 50 requests)')}
       var from=a.new&&M.cur[kind]!=null?arr.length-Math.min(arr.length,arr.t-M.cur[kind]):0;M.cur[kind]=arr.t||0;arr=arr.slice(from);
       // With the extension, wr is every request of the tab since it started loading (from webRequest).
       if(net&&a.wr){var all=a.wr,from0=a.new?Math.min(M.wrc||0,all.length):0,hid=0;M.wrc=all.length;
@@ -173,11 +190,11 @@ enum PageAgent {
       else if(net&&!M.nseen){M.nseen=1;var hid=0,res=performance.getEntriesByType('resource').filter(function(e){if(!a.pattern&&STATIC.test(e.initiatorType)){hid++;return false}return true});
         arr=res.map(function(e){return(e.initiatorType||'res')+' '+(e.responseStatus||'-')+' '+e.name+' '+Math.round(e.duration)+'ms'}).concat(arr);
         note='(lines without an id were loaded before safari first touched this page; no bodies'+(hid?'; '+hid+' images/scripts/styles hidden, pass -p to include them':'')+')\n'}
-      else if(fresh)note='(console capture started when safari first touched this page; earlier output is not available)\n';
+      else if(fresh)note='(console capture started '+fresh+' ms into the page load; earlier output is not available)\n';
       if(!net&&a.level){var lv=a.level==='error'?/^(error|exception|rejection) /:/^(error|exception|rejection|warn) /;arr=arr.filter(function(l){return lv.test(l)})}
       if(a.pattern){var re;try{re=new RegExp(a.pattern,'i')}catch(e){}var p=a.pattern.toLowerCase();arr=arr.filter(function(l){return re?re.test(l):l.toLowerCase().indexOf(p)>=0})}
       var out=arr.slice(-(a.limit||30)).map(function(l){return clip(l,180)}).join('\n');
-      if(a.clear){M.con.length=0;M.net.length=0;BOD.clear()}
+      if(a.clear){M.con.length=0;M.net.length=0;BOD.clear();HD.clear()}
       return note+(out||(a.new?'(nothing new)':'(no entries)'))}
 
     // Page dialogs would block every call until someone clicks them. Answer them here instead:
@@ -203,6 +220,12 @@ enum PageAgent {
       if(window===top){if(M.dlg.length<50)M.dlg.push(r)}else try{top.postMessage({__smcp:'dlg',r:'(frame) '+r},'*')}catch(e){}
       return v}});
     M.arm=function(){if(!M.armed)arm()};
+    // Popups the page opens while armed: their address, and whether Safari blocked them (a
+    // dispatched click is no user gesture). act reports blocked ones; the daemon adopts the rest.
+    M.opens=[];var wo=window.open;
+    if(wo)window.open=function(u){var w=wo.apply(window,arguments);
+      if(M.armed&&M.opens.length<20)try{M.opens.push({u:u?new URL(String(u),location.href).href:'about:blank',b:w?0:1})}catch(e){}return w};
+    M.popTake=function(){return M.opens.splice(0)};
     function ser(v){if(v===undefined)return'undefined';if(v instanceof Element)return el(v);if(typeof v==='function')return String(v).slice(0,200);
       try{var j=JSON.stringify(v,function(k,x){return x instanceof Element?el(x):typeof x==='bigint'?String(x):x});return j===undefined?String(v):j}catch(e){return String(v)}}
     function el(e){return'<'+e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+'> '+JSON.stringify(clip(e.innerText||e.textContent||e.value||'',50))}
@@ -226,6 +249,16 @@ enum PageAgent {
     M.take=function(id){var s=M.slots[id];if(!s)return'{"x":1}';if(!s.d)return'{"p":1}';delete M.slots[id];return JSON.stringify(s.e?{e:s.e}:{v:s.v})};
     document.addEventListener('__smcp_q',function(e){var r;try{var q=JSON.parse(e.detail);M.arm();r={v:M[q.op].apply(null,q.a||[])}}catch(x){r={e:String(x&&x.message||x)}}
       document.dispatchEvent(new CustomEvent('__smcp_r',{detail:JSON.stringify(r)}))});
+    // Closed shadow roots are made open for safari's own (isolated) world, which reads them like
+    // open ones, while this page's world still sees them closed: no host.shadowRoot, mode 'closed'.
+    // Stateless: nothing is kept. Roots declared in HTML (shadowrootmode) are built by the parser.
+    var AS=Element.prototype.attachShadow;
+    if(AS){var nat=Function.prototype.toString.call(AS),sh=function attachShadow(init){
+      if(!init||init.mode!=='closed')return AS.apply(this,arguments);
+      var r=AS.call(this,Object.assign({},init,{mode:'open'}));
+      try{Object.defineProperty(this,'shadowRoot',{configurable:true,get:function(){return null}});Object.defineProperty(r,'mode',{configurable:true,get:function(){return'closed'}})}catch(e){}
+      return r};
+      try{Object.defineProperty(sh,'toString',{value:function(){return nat}});Object.defineProperty(Element.prototype,'attachShadow',{value:sh,writable:true,configurable:true,enumerable:true})}catch(e){}}
     hook();if(M.armed)hookCon();booted=1;
     })()
     """#
@@ -616,7 +649,7 @@ enum PageAgent {
     function press(t,d){var el=t.to||t.el,p=document.activeElement;
       mev(el,'pointerdown',t.x,t.y,d);var go=mev(el,'mousedown',t.x,t.y,d);
       foc(el,p,!go);
-      mev(el,'pointerup',t.x,t.y,d);mev(el,'mouseup',t.x,t.y,d);mev(el,'click',t.x,t.y,d)}
+      mev(el,'pointerup',t.x,t.y,d);mev(el,'mouseup',t.x,t.y,d);return mev(el,'click',t.x,t.y,d)}
     function setv(el,v){var p=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(p,'value').set.call(el,v);
       el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:v}));el.dispatchEvent(new Event('change',{bubbles:true}))}
@@ -762,14 +795,14 @@ enum PageAgent {
       f0.forEach(function(x){var e=x[0];if(out.length<4&&e.isConnected&&!own.has(e)&&fv(e)!==x[1])out.push(desc(e)+(e.type==='checkbox'||e.type==='radio'?(e.checked?' checked':' unchecked'):' ='+JSON.stringify(secret(e)?'\u2022\u2022\u2022':clip(e.tagName==='SELECT'&&e.selectedOptions[0]?e.selectedOptions[0].text:e.value,40))))});
       return out.join(', ')}
     function pend(){if(S.q0==null)return 0;try{return mcall('pend',[S.q0])}catch(e){return 0}}
-    function delta(){var c=fdelta(),t0=S.t0,out=[],f='';S.t0=null;if(!t0)return{t:'',f:'',c:c};
+    function delta(){var c=fdelta(),t0=S.t0,out=[],f='',p=S.pop||'',o=[];S.t0=null;S.pop='';try{o=mcall('popTake')}catch(e){}if(!t0)return{t:'',f:'',c:c,p:p,o:o};
       // A line that only shrank (an inline element removed) is not new text.
       var now=lines(),ns=new Set(now),gone=[];t0.forEach(function(l){if(l.length>1&&!ns.has(l))gone.push(l)});
       // After a slider key, lines without letters are its own labels run together (min, max, value).
       var sl=S.slider;S.slider=false;
       now.forEach(function(l){if(out.length<3&&l.length>1&&!(sl&&!/\p{L}/u.test(l))&&!t0.has(l)&&out.indexOf(l)<0&&!gone.some(function(g){return g.length>l.length&&g.indexOf(l)>=0}))out.push(l)});
       if(S.n0!=null)try{f=mcall('fails',[S.n0])}catch(e){}S.n0=null;
-      return{t:out.map(function(l){return JSON.stringify(clip(l,100))}).join(' / '),f:f,c:c}}
+      return{t:out.map(function(l){return JSON.stringify(clip(l,100))}).join(' / '),f:f,c:c,p:p,o:o}}
     // CSS :hover cannot be triggered by dispatched events. Copy the page's :hover rules with a
     // class in place of :hover (a constructed sheet, which page CSP does not block) and put the
     // class on the element under the pointer and its ancestors, as a real pointer would.
@@ -786,12 +819,16 @@ enum PageAgent {
     function hov(el){if(S.hv)S.hv.forEach(function(e){e.classList.remove('__smcp_hover')});var h=hcss(),l=[];
       for(var e=el;e&&e.nodeType===1;e=e.parentElement||(e.getRootNode&&e.getRootNode().host))l.push(e);
       if(h.n)l.forEach(function(e){e.classList.add('__smcp_hover')});S.hv=l;return h}
+    // A link that opens in another tab or window (target other than _self/_top/_parent): its address,
+    // for the daemon, since Safari blocks such a load from a dispatched click.
+    function popOf(el){var a=el&&el.closest&&el.closest('a[href],area[href]');if(!a)return'';var t=(a.getAttribute('target')||'').toLowerCase();
+      if(!t||t==='_self'||t==='_top'||t==='_parent'||/^(javascript|mailto|tel):/i.test(a.href))return'';return a.href}
     function act(a){S.note='';if(a.text!=null&&(a.action==='dialog'||a.action==='click'))a.text=String(a.text).replace(/^answer\s*[:=]?\s*/i,'');var r=act1(a);return r+S.note}
     function act1(a){var t;S.fx=1;S.f0=null;S.slider=false;
-      if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}}
+      if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}S.pop='';try{mcall('popTake')}catch(e){}}
       if(/^(click|dblclick|rclick|drag|key|hover|fill|check|select|type)$/.test(a.action)){fsnap(a);S.q0=null;try{S.q0=mcall('nn0')}catch(e){}}
       switch(a.action){
-        case'click':t=need(a);if(a.text!=null)try{mcall('policy',[String(a.text)])}catch(e){}if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.to.tagName)||t.to.isContentEditable)S.fx=1;if(S.hv)hov(t.to);press(t);return'clicked '+desc(t.el);
+        case'click':t=need(a);if(a.text!=null)try{mcall('policy',[String(a.text)])}catch(e){}if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.to.tagName)||t.to.isContentEditable)S.fx=1;if(S.hv)hov(t.to);S.pop=press(t)?popOf(t.to):'';return'clicked '+desc(t.el);
         case'dblclick':t=need(a);if(S.hv)hov(t.to);press(t);press(t,{detail:2});mev(t.to,'dblclick',t.x,t.y,{detail:2});return'double-clicked '+desc(t.el);
         case'drag':t=need(a);var dst=a.to_sel?document.querySelector(a.to_sel):get(a.to);if(!dst)throw new Error('no element matches '+a.to_sel);var dr=dst.getBoundingClientRect(),dx=dr.left+dr.width/2,dy=dr.top+dr.height/2,dh=deep(dx,dy),dto=dh&&inside(dst,dh)?dh:dst;
           // Pointer libraries (sortable lists, sliders) follow the mouse; HTML5 drag and drop needs drag events.
@@ -862,7 +899,8 @@ enum PageAgent {
     function mark(a){var e=a.ref?get(a.ref):a.selector?document.querySelector(a.selector):deep(a.x,a.y);
       if(!e)throw new Error(a.selector?'no element matches '+a.selector:'no element at '+a.x+','+a.y);e.setAttribute('data-smcp-el',a.slot);return'ok'}
     function geom(a){var t=target(a),g={iw:innerWidth,ih:innerHeight};
-      if(t){g.x=t.x;g.y=t.y;g.d=desc(t.el);var ae=document.activeElement;if(ae&&ae!==document.body&&inside(t.el,ae))g.fo=1;if(t.r)g.r=[t.r.left,t.r.top,t.r.width,t.r.height];
+      try{mcall('popTake')}catch(e){}
+      if(t){g.x=t.x;g.y=t.y;g.d=desc(t.el);g.p=popOf(t.to||t.el);var ae=document.activeElement;if(ae&&ae!==document.body&&inside(t.el,ae))g.fo=1;if(t.r)g.r=[t.r.left,t.r.top,t.r.width,t.r.height];
         // For real input: what a click at the centre would hit, when that is not the target.
         if(a.ref){var h=deep(t.x,t.y);if(h&&!inside(t.el,h)&&!inside(h,t.el))g.cover=desc(h)}}
       // Without a target: is there a field (or a frame, which may hold one) to type into?
@@ -889,7 +927,7 @@ enum PageAgent {
       // u0: the address before the call, so a history.pushState route change counts as a change.
       // rt: the route copy the daemon stands behind for this tab; main.js drops any other before the op runs.
       var u0=location.href,rt;if(typeof a.rt==='string')try{rt=mcall('rchk',[a.rt])}catch(e){}
-      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
+      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
       catch(e){return JSON.stringify({e:String(e&&e.message||e)})}};
     })()
     """#

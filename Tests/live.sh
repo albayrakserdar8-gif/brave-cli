@@ -586,6 +586,40 @@ if lease "a copy past its lease is ignored at load"; then
   is "a copy past its lease is ignored at load" 'route test · {"items":[1,2,3]}'
 fi
 
+# --- early console, closed shadow roots, popups, request details
+s open "$URL/fixture.html" --id-only --delay 0
+if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
+  P=$OUT; TABS+=("$P")
+  s "$P" logs
+  has "console capture starts as an agent tab's page commits, before safari touches it" 'log logged 100 ms after load'
+  s "$P" close; [ "$RC" = 0 ] && forget "$P"
+else bad "open a tab for the early console check" "$(got)"; fi
+s "$T" go "$URL/fixture.html" --delay 0
+j 'return document.getElementById("closedhost").dataset.seen'
+is "a closed shadow root stays closed to the page" 'null closed'
+s "$T" read -q 'Closed shadow button'
+like "read sees into a closed shadow root" '^e[0-9]+ button "Closed shadow button"$'
+s "$T" click "$(ref button 'Closed shadow button')"
+has "click in a closed shadow root" 'clicked e' '"closed clicked"'
+s "$T" click "$(ref link 'New tab link')"
+like "a target=_blank link opens an agent tab, reported in the result" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#pop")"
+POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
+if [ -n "$POP" ]; then
+  TABS+=("$POP")
+  s tabs
+  like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
+  s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
+fi
+s "$T" click "$(ref button 'Window open')"
+has "a window.open Safari blocks is reported" '· popup blocked: '"$URL/frame.html#win"
+s "$T" click "$(ref button 'Fetch with headers')"
+s "$T" logs --net -p data.json
+N=$(grep -oE '^n[0-9]+ GET 200 [^ ]*data\.json' <<<"$OUT" | tail -1 | cut -d' ' -f1)
+s "$T" logs --id "${N:-n0}"
+has "logs --id: request and response headers" '> Accept: application/json' '> X-Trace: abc' '< content-type: application/json'
+has "…credentials hidden" '> Authorization: (hidden)'
+holds "…and not stored" bash -c '[[ $1 != *s3cret* ]]' _ "$OUT"
+
 # --- intrusive: these bring Safari forward or switch the visible tab
 if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   s "$T" go "$URL/fixture.html" --delay 0
@@ -605,6 +639,14 @@ if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   s "$T" key Enter "$NAME" --os
   s "$T" wait 'submitted li.Si' --timeout 5
   has "key Enter --os submits the form" 'submitted li.Si'
+  s "$T" click "$(ref link 'New tab link')" --os
+  like "click --os on a target=_blank link adopts the new tab" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#pop")"
+  POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
+  [ -n "$POP" ] && TABS+=("$POP")
+  s "$T" click "$(ref button 'Window open')" --os
+  like "click --os on window.open adopts the popup" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#win")"
+  POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
+  [ -n "$POP" ] && TABS+=("$POP")
 else
   skip "shot, type --os, key --os (set LIVE_INTRUSIVE=1: they bring Safari forward)"
 fi

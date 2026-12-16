@@ -51,6 +51,7 @@ safari t5 close
 - `fill e4=Ada e5=Large e6=true` fills a form; `check e6`/`uncheck e6` set a box; `type` appends (`type "text"` into the focused field); `--submit` on `fill`/`type` presses Enter after (`fill e2="buy milk" --submit && type "walk dog" --submit`); `select e5 "Large"`; `key Enter e4`. Dates: type them into the field. Dropdowns that filter as you type: `fill e18 Maths && key Enter e18`.
 - `wait "Order placed"` (or `--sel`, `--gone`, `--load`); prefer it to sleeping. Do not `wait` right after a click that navigated.
 - Pages that ignore you: repeat with `--os` (real input; brings Safari forward).
+- A click that opens a tab reports it: `→ opened t6: …`; it is your tab, close it when done.
 - Bot checks are waited out by `open`/`go`. One that stays (a captcha) exits 1: `show` the tab, ask the user to solve it, then `wait --load`.
 - A block page ("you have been blocked") exits 1 at once and holds the site's loads for 15 min: do not reload, retry or re-submit; tell the user.
 - Dialogs in your tabs are answered for you (`confirm` **dismissed**) and reported as `⚠ dialog …`. To accept: `click e12 --answer accept` (a prompt: `--answer "text"`), only when the user wants that action.
@@ -66,7 +67,7 @@ The files below sit in `references/` next to this one. **Before you start a task
 - Rows from a list or table, several pages of results, a site that blocks fast loading or blocked you → `scraping.md`
 - Calling safari from a script or REPL (new shell per call, merged stderr), in parallel → `scripting.md`
 - Data that `read`/`text` do not show, console errors, failed requests → `js-and-logs.md`
-- A selector that survives reloads, pointing something out to the user, phone or desktop widths, cleaning up tabs → `selectors.md`
+- A selector that survives reloads, pointing something out to the user, phone or desktop widths, cleaning up tabs, popups → `selectors.md`
 - Faking, blocking, redirecting or changing requests (API calls; scripts, images or pages with `--global`, which hits every tab) → `network-mocking.md`
 - Turning what the user does into commands → `recording.md`
 - Cookies, localStorage, saving or restoring a login, PDF, drop zones, whole-page screenshots → `storage-and-files.md`

@@ -126,7 +126,7 @@ Results go to stdout; errors to stderr with exit status 1 (2 for wrong usage). L
 How it behaves:
 
 - **Refs.** `read` gives each element a ref like `e12`, which the actions use. Refs last for the current page only.
-- **Tabs.** Tabs get stable ids like `t3`. Before every action Safari checks it is still the expected tab, so safari never acts on the wrong one. Commands without a tab id use the last tab used; new tabs open in the background. `open --private` opens a private window (later private tabs join it); `tabs` marks such tabs `(private)`. Tabs opened with `open` are marked `(agent)`; if no command uses one for 30 minutes, the daemon closes it, unless it is the visible tab in one of your windows or was brought forward with `show`. `SAFARI_TAB=t3` in the environment makes t3 the tab for commands that name none.
+- **Tabs.** Tabs get stable ids like `t3`. Before every action Safari checks it is still the expected tab, so safari never acts on the wrong one. Commands without a tab id use the last tab used; new tabs open in the background. `open --private` opens a private window (later private tabs join it); `tabs` marks such tabs `(private)`. Tabs opened with `open`, and tabs their clicks open (`→ opened t6`), are marked `(agent)`; if no command uses one for 30 minutes, the daemon closes it, unless it is the visible tab in one of your windows or was brought forward with `show`. `SAFARI_TAB=t3` in the environment makes t3 the tab for commands that name none.
 - **Rich text.** `select R "words"` selects text in a field or editor; `key cmd+b R` (or `cmd+i`, `cmd+u`) then formats it, also in editors inside frames that cannot take focus.
 - **Results.** Actions wait for page loads and report `→ title | url` when the page changes. They also report new text, failed requests (4xx/5xx) and other fields that changed.
 - **Input.** By default clicks and typing are in-page events: Safari stays in the background and you keep your cursor. `--os` sends real mouse/keyboard events for sites that ignore in-page events; it briefly brings Safari to the front.
@@ -200,12 +200,14 @@ This was tested on one Mac (macOS 27), not across a wide range of sites.
 
 ## Limits
 
-- Closed shadow DOM is not read. Up to 8 iframes are read.
+- Closed shadow roots made by script are read (the page still sees them closed); ones declared in HTML (`shadowrootmode="closed"`) are not. Up to 8 iframes are read.
 - Some sites ignore in-page events, and `hover` only emulates readable CSS `:hover` rules. Use `--os` there.
 - `--os` keys follow the keyboard layout (character keys are looked up on the current layout), so `cmd+i` works on Turkish Q as well as on AZERTY; `key A` types an upper-case A.
 - On sites with strict CSP (GitHub, Gmail), the extension runs `js` in an isolated context: it sees the DOM but not the page's JavaScript variables.
 - `--os` clicks assume all browser chrome is above the page. With a toolbar or panel below it, a click can land off target.
-- `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture.
+- `--os` stops if Safari's window or the tab leaves the front, and a screenshot is discarded if the tab is switched away during capture. Real input cannot go to Safari in the background: macOS delivers posted events only to a window on screen (tried in December 2026).
+- A `window.open` from an in-page click is blocked by Safari's popup blocker; the result says so. `target=_blank` links are opened by safari itself, in the background.
+- Console capture in agent tabs starts as each page commits, so inline output of a fast page can come before it.
 - Dialogs during the first load of a site safari has not touched yet are Safari's own and block calls for 20 s. `dialog` answers them via Accessibility, but only after a call has timed out on that tab, so one on a visible tab can cost one 20 s wait first.
 - Until the extension is rebuilt with `Extension/build.sh`, the tab check is not atomic (positions are re-read just before acting, and `safari status` says so), and a custom prompt answer still reaches cross-origin frames. After the rebuild, such an answer reaches only same-origin frames; use a frame ref for the others.
 - XHR routes do not delete request headers or override response headers.

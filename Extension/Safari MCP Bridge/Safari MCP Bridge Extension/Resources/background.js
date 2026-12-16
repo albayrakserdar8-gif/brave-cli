@@ -64,6 +64,33 @@ let nextRule = 1;
 browser.tabs.onRemoved.addListener((id) => {
   status.delete(id); reqs.delete(id);
 });
+// Tabs opened lately (safari adopts the popups its own tabs open): Safari's tab id, window,
+// opener (-1 when Safari does not say), first known URL, and a counter the daemon reads before
+// an action, so only tabs born after it count.
+const born = [];
+let bornN = 0;
+browser.tabs.onCreated.addListener((t) => {
+  born.push({ k: ++bornN, x: t.id, w: t.windowId, o: t.openerTabId == null ? -1 : t.openerTabId, u: t.url || t.pendingUrl || '' });
+  if (born.length > 50) born.shift();
+});
+// Tabs each daemon works in (safari open): their console capture and dialog answers start as
+// each page commits, not when safari first touches it. Dropped with the daemon's connection.
+const agentTabs = new Map(); // daemon port -> Set of tab ids
+// Any main.js op arms the page. Right at commit the script can still land in the document being
+// left (or before main.js), so it is retried until the new document's main.js answers (true).
+const ARM = `(function(){if(location.href==='about:blank')return false;var ok=false,h=function(){ok=true};document.addEventListener('__smcp_r',h);
+document.dispatchEvent(new CustomEvent('__smcp_q',{detail:'{"op":"ncount"}'}));document.removeEventListener('__smcp_r',h);return ok})()`;
+async function armTab(tab) {
+  for (let n = 0; n < 40; n++) {
+    const r = await browser.tabs.executeScript(tab, { code: ARM, runAt: 'document_start' }).catch(() => null);
+    if (r && r[0] === true) return;
+    await new Promise((res) => setTimeout(res, 15));
+  }
+}
+browser.webNavigation.onCommitted.addListener((d) => {
+  if (d.frameId !== 0) return;
+  for (const s of agentTabs.values()) if (s.has(d.tabId)) { armTab(d.tabId); return; }
+});
 
 // Tabs are addressed by window id + 1-based index, plus what the daemon expects there (tab
 // count of the window, URL). A mismatch answers "stale" and nothing runs.
@@ -113,12 +140,22 @@ const ops = {
     await browser.windows.update(t.windowId, { focused: true });
     return { ok: 1 };
   },
-  async newtab(m) {
+  // A tab safari opens is its agent tab from its first load on (see agentTabs): the tab is
+  // created blank, marked, and only then sent to the URL.
+  async newtab(m, port) {
+    const mark = (id) => { if (id == null) return; const s = agentTabs.get(port) || new Set(); s.add(id); agentTabs.set(port, s); };
     if (m.w != null) {
-      try { const t = await browser.tabs.create({ windowId: m.w, url: m.url, active: false }); return { tab: t.id, w: t.windowId, i: t.index + 1 }; } catch (e) { /* window gone */ }
+      try {
+        const t = await browser.tabs.create({ windowId: m.w, active: false });
+        mark(t.id);
+        if (m.url) await browser.tabs.update(t.id, { url: m.url });
+        return { tab: t.id, w: t.windowId, i: t.index + 1 };
+      } catch (e) { /* window gone */ }
     }
-    const w = await browser.windows.create({ url: m.url, focused: false });
-    return { tab: w.tabs && w.tabs[0] && w.tabs[0].id, w: w.id, i: 1 };
+    const w = await browser.windows.create({ focused: false });
+    const t = w.tabs && w.tabs[0];
+    if (t) { mark(t.id); if (m.url) await browser.tabs.update(t.id, { url: m.url }); }
+    return { tab: t && t.id, w: w.id, i: 1 };
   },
   // Safari may ignore incognito; open blank, check, and only then load the URL so a normal
   // window never sends the page the user's cookies.
@@ -201,6 +238,17 @@ const ops = {
     }
     return { ok: list.map(out) };
   },
+  // Tabs created after counter `after`, with their current URL. `n` is the counter now.
+  async born(m) {
+    const out = [];
+    for (const b of born) {
+      if (b.k <= (m.after || 0)) continue;
+      const t = await browser.tabs.get(b.x).catch(() => null);
+      if (t) out.push({ x: b.x, w: b.w, o: b.o, u: t.url || b.u, i: t.index + 1 });
+    }
+    return { ok: out, n: bornN };
+  },
+  async agents(m, port) { if (m.x && m.x.length) agentTabs.set(port, new Set(m.x)); else agentTabs.delete(port); return { ok: 1 }; },
   async resize(m) { await browser.windows.update(m.w, { width: m.width, height: m.height }); return { ok: 1 }; },
   async shot(m) { return { ok: await browser.tabs.captureVisibleTab(m.w, { format: 'jpeg', quality: 85 }) }; },
 };
@@ -218,6 +266,7 @@ function connect(port) {
     dropped = true;
     authed.delete(ws);
     if (socks.get(port) === ws) socks.delete(port);
+    agentTabs.delete(port);
     // A daemon that went away leaves rules pointing at its dead mock server, which would break
     // matching requests in every tab: drop them unless it is back within a few seconds.
     if (st.ok) setTimeout(() => {

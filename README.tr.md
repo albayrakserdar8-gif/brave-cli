@@ -128,7 +128,7 @@ Sonuçlar stdout'a gider; hatalar stderr'e, çıkış kodu 1 ile (yanlış kulla
 Nasıl davranır:
 
 - **Ref'ler.** `read` her öğeye `e12` gibi bir ref verir, işlemler bunu kullanır. Ref'ler yalnızca o sayfa için geçerlidir.
-- **Sekmeler.** Sekmeler `t3` gibi kalıcı kimlikler alır. Safari her işlemden önce sekmenin hâlâ beklenen sekme olduğunu doğrular; safari yanlış sekmede işlem yapmaz. Sekme kimliği verilmeyen komutlar son kullanılan sekmeye gider; yeni sekmeler arka planda açılır. `open --private` gizli pencere açar (sonraki gizli sekmeler ona eklenir); `tabs` bu sekmeleri `(private)` diye işaretler. `open` ile açılan sekmeler `(agent)` diye işaretlenir; 30 dakika boyunca hiçbir komut kullanmazsa daemon onu kapatır (senin pencerelerinden birinde görünen sekme ve `show` ile öne getirilen sekme hariç). Ortamdaki `SAFARI_TAB=t3`, sekme belirtmeyen komutlar için t3'ü kullandırır.
+- **Sekmeler.** Sekmeler `t3` gibi kalıcı kimlikler alır. Safari her işlemden önce sekmenin hâlâ beklenen sekme olduğunu doğrular; safari yanlış sekmede işlem yapmaz. Sekme kimliği verilmeyen komutlar son kullanılan sekmeye gider; yeni sekmeler arka planda açılır. `open --private` gizli pencere açar (sonraki gizli sekmeler ona eklenir); `tabs` bu sekmeleri `(private)` diye işaretler. `open` ile açılan sekmeler ve onlardaki tıklamaların açtığı sekmeler (`→ opened t6`) `(agent)` diye işaretlenir; 30 dakika boyunca hiçbir komut kullanmazsa daemon onu kapatır (senin pencerelerinden birinde görünen sekme ve `show` ile öne getirilen sekme hariç). Ortamdaki `SAFARI_TAB=t3`, sekme belirtmeyen komutlar için t3'ü kullandırır.
 - **Zengin metin.** `select R "kelimeler"` bir alanda ya da editörde metni seçer; ardından `key cmd+b R` (ya da `cmd+i`, `cmd+u`) onu biçimlendirir. Bu, odak alamayan frame'lerdeki editörlerde de çalışır.
 - **Sonuçlar.** İşlemler sayfa yüklenmesini bekler ve sayfa değişince `→ başlık | adres` bildirir. Yeni beliren metni, başarısız istekleri (4xx/5xx) ve değişen diğer alanları da yazar.
 - **Girdi.** Tıklama ve yazma varsayılan olarak sayfa içi olaylardır: Safari arka planda kalır, imleç sende kalır. `--os`, sayfa içi olayları yok sayan siteler için gerçek fare/klavye olayı gönderir ve Safari'yi kısa süre öne getirir.
@@ -204,12 +204,14 @@ Sınama tek bir Mac'te (macOS 27) yapıldı, geniş bir site yelpazesinde denenm
 
 ## Sınırlar
 
-- Kapalı shadow DOM okunmaz. En çok 8 iframe okunur.
+- Script ile kurulan kapalı shadow root'lar okunur (sayfa onları yine kapalı görür); HTML'de bildirilenler (`shadowrootmode="closed"`) okunmaz. En çok 8 iframe okunur.
 - Bazı siteler sayfa içi olayları yok sayar; `hover` yalnızca okunabilen CSS `:hover` kurallarını taklit eder. Bu durumlarda `--os` kullan.
 - `--os` tuşları klavye düzenini izler (karakter tuşları etkin düzende bulunur), böylece `cmd+i` Türkçe Q'da da AZERTY'de de doğru tuşa gider; `key A` büyük A yazar.
 - Katı CSP'li sitelerde (GitHub, Gmail) eklenti `js`'i ayrı bir ortamda çalıştırır: DOM'u görür, sayfanın JavaScript değişkenlerini görmez.
 - `--os` tıklamaları tarayıcı arayüzünün tamamının sayfanın üstünde olduğunu varsayar. Sayfanın altında bir araç çubuğu ya da panel varsa tıklama hedefi kaçırabilir.
-- Safari'nin penceresi ya da sekme önden çekilirse `--os` durur; yakalama sırasında sekme değişirse ekran görüntüsü atılır.
+- Safari'nin penceresi ya da sekme önden çekilirse `--os` durur; yakalama sırasında sekme değişirse ekran görüntüsü atılır. Arka plandaki Safari'ye gerçek girdi gönderilemez: macOS gönderilen olayları yalnızca ekrandaki pencereye iletir (Aralık 2026'da denendi).
+- Sayfa içi tıklamayla çağrılan `window.open` Safari'nin popup engelleyicisine takılır; sonuç bunu söyler. `target=_blank` linklerini safari kendisi arka planda açar.
+- Agent sekmelerinde console yakalama her sayfa commit edilince başlar; hızlı bir sayfanın inline çıktısı bundan önce kalabilir.
 - safari'nin henüz girmediği bir sitenin ilk yüklenişinde açılan iletişim kutuları Safari'nin kendisinindir ve çağrıları 20 sn bekletir. `dialog` bunları Erişilebilirlik üzerinden yanıtlar, ama yalnızca o sekmede bir çağrı zaman aşımına uğradıktan sonra; bu yüzden görünen sekmedeki bir kutu önce bir kez 20 sn bekletebilir.
 - Eklenti `Extension/build.sh` ile yeniden derlenene kadar sekme denetimi atomik değildir (konumlar işlemden hemen önce yeniden okunur, `safari status` bunu belirtir) ve özel bir prompt yanıtı başka kökenli çerçevelere de ulaşır. Yeniden derlemeden sonra bu yanıt yalnızca aynı kökenli çerçevelere gider; diğerleri için çerçeve ref'i kullan.
 - XHR route'ları istek başlığı silmez ve yanıt başlıklarını değiştirmez.

@@ -400,6 +400,10 @@ final class Tools {
     private var restoreLoaded = false
     private var restored: [(id: Int, url: String, handle: String)] = []
     private var savedState = ""
+    /// The agent tab list last sent to the extension, with the connection it went to.
+    private var sentAgents = ""
+    /// The link the last --os click was aimed at, for adoptPopups.
+    private var osLink = ""
     private var statePath: String { Paths.dir + "/tabs.json" }
 
     private func loadRestored() {
@@ -418,9 +422,68 @@ final class Tools {
         // A private tab's address stays off the disk.
         let h = tabs.values.compactMap { t in t.handle.map { [t.id, t.priv ? "" : t.url, $0] as [Any] } }
         let s = jsonString(["h": h, "o": opened.filter { tabs[$0] != nil }.sorted(), "s": shown.filter { tabs[$0] != nil }.sorted()])
+        pushAgents()
         guard s != savedState else { return }
         savedState = s
         try? s.write(toFile: statePath, atomically: true, encoding: .utf8)
+    }
+
+    /// The extension arms agent tabs' pages as they commit (console capture, dialog answers from
+    /// the start of each load); it needs their Safari ids again after every reconnect.
+    private func pushAgents() {
+        let xids = opened.compactMap { tabs[$0]?.xid }.sorted()
+        let key = "\(safari.generation):\(xids)"
+        guard key != sentAgents else { return }
+        sentAgents = key
+        safari.agents(xids)
+    }
+
+    /// Tabs an action opened (a target=_blank link, window.open): adopted as agent tabs when Safari
+    /// names this tab their opener, or, when it names none, they opened in this tab's window at an
+    /// address the page asked for. Never by position or timing alone. `link` is a link the click
+    /// should have opened: Safari blocks that load from a dispatched click, so it is opened here,
+    /// in the background, as a cmd-click would. `visible` is the tab that was visible in this
+    /// window before the action; a popup Safari brought forward gives way to it again.
+    private func adoptPopups(_ id: Int, after n: Int?, link: String, asked: [String], visible: Int?) -> String {
+        guard let n, let t = tabs[id] else { return "" }
+        func bare(_ u: String) -> String { u.components(separatedBy: "#")[0] }
+        let want = Set((asked + (link.isEmpty ? [] : [link])).map(bare))
+        var found: [Int] = []
+        var waitedFor = Set<Int>()
+        let t0 = Date()
+        // A new tab may not know its address yet: give it up to 1.5 s.
+        while true {
+            let list = safari.born(after: n)?.list ?? []
+            var pending = false
+            found = list.filter { b in
+                if b.opener >= 0 { return b.opener == t.xid }
+                guard b.wid == t.pos.wid else { return false }
+                if b.url.isEmpty || b.url == "about:blank" { pending = true; waitedFor.insert(b.xid); return false }
+                return want.contains(bare(b.url))
+            }.map(\.xid)
+            if !found.isEmpty || (!pending && (link.isEmpty || Date().timeIntervalSince(t0) > 0.4)) || Date().timeIntervalSince(t0) > 1.5 { break }
+            usleep(100_000)
+        }
+        if found.isEmpty, !link.isEmpty, waitedFor.isEmpty, let x = (try? safari.newTab(in: t.pos.wid, url: link))?.xid {
+            found = [x]
+        }
+        guard !found.isEmpty, (try? sync()) != nil else { return "" }
+        var out = ""
+        for x in found {
+            guard let nid = tabs.values.first(where: { $0.xid == x })?.id, !opened.contains(nid) else { continue }
+            opened.insert(nid)
+            saveState()
+            let (text, _, status) = waitLoad(nid, marked: false, from: "about:blank", timeout: 10, grace: 4)
+            let page = (try? passCheck(nid, text, status)) ?? text
+            _ = try? agentCall(nid, ["op": "nop"])
+            out += " → opened t\(nid): " + page
+        }
+        // Safari shows a popup it opened itself; the user keeps what they were looking at.
+        if let v = visible, tabs[v] != nil, found.contains(where: { x in tabs.values.first { $0.xid == x }?.visible == true }) {
+            try? guardedOp(v) { try safari.select($0, $1) }
+            try? sync()
+        }
+        return out
     }
 
     /// With `seen` false the fresh addresses and titles do not count as read by this call, so a
@@ -1779,6 +1842,10 @@ final class Tools {
         let id = try resolve(a)
         if action == "wait" { return try waitFor(id, a) }
         if action == "dialog", let r = try nativeDialog(id, a["text"] as? String ?? "accept") { return r }
+        // Tabs Safari creates from here on may be popups of this action (adoptPopups).
+        let mayPop = ["click", "dblclick", "key"].contains(action) || a["submit"] != nil
+        let bornN = mayPop ? safari.born(after: nil)?.n : nil
+        let visBefore = tabs[id].flatMap { t in tabs.values.first { $0.pos.wid == t.pos.wid && $0.visible }?.id }
         var result: String
         var env: [String: Any]
         var frame = 0
@@ -1826,7 +1893,13 @@ final class Tools {
         }
         let noChange = " (no change on the page yet)"
         var unchanged = settled == .unchanged
-        if a["os"] as? Bool == true { return result + (unchanged ? noChange : "") }
+        if a["os"] as? Bool == true {
+            // osAct already put the user's visible tab back.
+            let opens = (try? agentCall(id, ["op": "pops"]))?["v"] as? [[String: Any]] ?? []
+            let pop = adoptPopups(id, after: bornN, link: osLink, asked: opens.compactMap { $0["u"] as? String }, visible: nil)
+            osLink = ""
+            return result + (unchanged && pop.isEmpty ? noChange : "") + pop
+        }
         // Pages often react a moment later (a timer, an animation): give them up to 1.2 s more.
         if frame == 0, unchanged {
             let t0 = Date()
@@ -1859,6 +1932,15 @@ final class Tools {
                 changed = true
             }
             if let f = d["f"] as? String, !f.isEmpty { extra += " · failed: " + f }
+            let opens = d["o"] as? [[String: Any]] ?? []
+            let blocked = opens.filter { $0["b"] as? Int == 1 }.compactMap { $0["u"] as? String }
+            let pop = adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
+                                  asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore)
+            if !pop.isEmpty { extra += pop; changed = true }
+            if !blocked.isEmpty {
+                extra += " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (Safari blocks popups from a dispatched click: repeat with --os, or open the address)"
+                changed = true
+            }
         }
         // A dialog in a frame reaches the top document by postMessage, after the frame call returned.
         if frame != 0 { _ = try? agentCall(id, ["op": "nop"]) }
@@ -1967,6 +2049,7 @@ final class Tools {
         let env = try agentCall(id, o)
         let verified = verifiedURL
         let g = env["v"] as? [String: Any] ?? [:]
+        osLink = ["click", "dblclick"].contains(action) ? g["p"] as? String ?? "" : ""
         let iw = g["iw"] as? Double ?? 0, ih = g["ih"] as? Double ?? 0
         if let cover = g["cover"] as? String, ["click", "dblclick", "rclick", "type", "fill"].contains(action) {
             throw ToolError("\(g["d"] as? String ?? "target") is covered by \(cover) at its centre; not clicking. Close what covers it, or use --xy.")

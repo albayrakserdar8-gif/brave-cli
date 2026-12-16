@@ -51,3 +51,9 @@ safari t7 shot
 ## Several agents at once
 
 Each agent should name its tab: `safari t5 read`. `SAFARI_TAB=t5` in the environment makes t5 the tab for every command that names none, where the environment lasts between commands (not in harnesses that start a new shell per call); an explicit tab id still wins.
+
+## Popups and new tabs
+
+- A click on a `target=_blank` link opens it in a new background tab, which becomes your agent tab: the result ends `→ opened t6: title | url`. Work in it with its id and close it when done. Once two such tabs are open, every command needs a tab id.
+- `· popup blocked: URL` means the page called `window.open` and Safari blocked it (an in-page click is no user gesture). Repeat the click with `--os`, or `open` the address.
+- `--os` needs Safari in front: macOS does not deliver real clicks or keys to a background window.
