@@ -154,7 +154,7 @@ enum Crawl {
         if let out, status == 0 {
             let path = (out as NSString).expandingTildeInPath
             do { try Data((text + "\n").utf8).write(to: URL(fileURLWithPath: path), options: .atomic) } catch {
-                return Out.fail("brave: cannot write \(path): \(error.localizedDescription)", tab: tab)
+                return Out.fail("brave: cannot write \(path): " + Client.why(path, error), tab: tab)
             }
             if Out.json {
                 Out.fields["file"] = path

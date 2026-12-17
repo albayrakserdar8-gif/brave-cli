@@ -14,6 +14,16 @@ enum Client {
     }
 
     /// Composite commands must preserve the original daemon error and resolved tab.
+    /// Why a result file could not be written: macOS words a missing folder as a missing file.
+    static func why(_ path: String, _ error: Error) -> String {
+        let dir = (path as NSString).deletingLastPathComponent
+        var isDir: ObjCBool = false
+        if !dir.isEmpty, !FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) || !isDir.boolValue {
+            return "the folder \(dir) does not exist (create it first)"
+        }
+        return error.localizedDescription
+    }
+
     static func checkedText(_ reply: [String: Any]) throws -> (data: String, notes: [String]) {
         let result = split(reply["text"] as? String ?? "")
         guard reply["ok"] as? Bool == true else {
@@ -170,7 +180,7 @@ enum Client {
                     try d.write(to: url)
                     paths.append(url.path)
                 } catch {
-                    return Out.fail("brave: cannot write \(url.path): \(error.localizedDescription)", tab: tab)
+                    return Out.fail("brave: cannot write \(url.path): " + Client.why(url.path, error), tab: tab)
                 }
             }
             if Out.json { Out.fields["files"] = paths } else { text = paths.joined(separator: " ") + (text.isEmpty ? "" : " " + text) }
@@ -195,7 +205,7 @@ enum Client {
         if images.isEmpty, let out {
             let path = (out as NSString).expandingTildeInPath
             do { try Data((text.hasSuffix("\n") ? text : text + "\n").utf8).write(to: URL(fileURLWithPath: path)) } catch {
-                return Out.fail("brave: cannot write \(path): \(error.localizedDescription)", tab: tab)
+                return Out.fail("brave: cannot write \(path): " + Client.why(path, error), tab: tab)
             }
             if Out.json {
                 Out.fields["file"] = path
