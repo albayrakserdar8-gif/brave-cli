@@ -180,7 +180,6 @@ final class ExtBrowser {
     func cdp(_ tab: TabRef, _ e: Expect, _ cmds: [[String: Any]], timeout: Int = 6000) throws -> (ok: [[String: Any]], fail: String?)? {
         let r = try bridge.call("cdp", at(tab, e).merging(["cmds": cmds, "t": timeout]) { $1 }, timeout: Double(timeout) / 1000 * 2 + 6)
         if r["stale"] != nil { return nil }
-        if let why = r["noattach"] as? String { throw CdpRefused(why: why) }
         return (r["ok"] as? [[String: Any]] ?? [], r["fail"] as? String)
     }
 
@@ -215,7 +214,3 @@ final class ExtBrowser {
         return Data(base64Encoded: String(url[url.index(after: comma)...]))
     }
 }
-
-/// Brave would not attach the debugger to the tab (another extension's frame is in the page):
-/// callers fall back to what works without it.
-struct CdpRefused: Error { let why: String }

@@ -1203,7 +1203,7 @@ enum PageAgent {
     // For js with an element: tag it so code in either world can find it.
     function mark(a){var e=a.ref?get(a.ref):a.selector?document.querySelector(a.selector):deep(a.x,a.y);
       if(!e)throw new Error(a.selector?'no element matches '+a.selector:'no element at '+a.x+','+a.y);e.setAttribute('data-smcp-el',a.slot);return'ok'}
-    function geom(a){var t=target(a),g={iw:innerWidth,ih:innerHeight,dpr:devicePixelRatio};if(document.visibilityState==='visible')g.vis=1;
+    function geom(a){var t=target(a),g={iw:innerWidth,ih:innerHeight};
       try{mcall('popTake')}catch(e){}
       if(t){g.x=t.x;g.y=t.y;g.d=desc(t.el);g.p=popOf(t.to||t.el);var ae=document.activeElement;if(ae&&ae!==document.body&&inside(t.el,ae))g.fo=1;if(t.r)g.r=[t.r.left,t.r.top,t.r.width,t.r.height];
         // For real input: what a click at the centre would hit, when that is not the target.

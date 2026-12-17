@@ -233,42 +233,7 @@ enum SelfTest {
         eq("Cdp.type: long text goes in at once", (try? Cdp.type(String(repeating: "x", count: 501)))?.count ?? 0, 1)
         eq("Cdp.click double: clickCount 1 then 2", Cdp.click(1, 2, count: 2).compactMap { ($0["p"] as? [String: Any])?["clickCount"] as? Int }, [0, 1, 1, 2, 2])
         eq("Cdp.held: focus emulation first", Cdp.held([]).first?["m"] as? String ?? "", "Emulation.setFocusEmulationEnabled")
-        // Cdp.shown: the same events in the same order, moves and waits added.
-        var rng = Seeded(seed: 7)
-        func kinds(_ c: [Cdp.Cmd]) -> [String] { c.compactMap { ($0["p"] as? [String: Any])?["type"] as? String } }
-        func waits(_ c: [Cdp.Cmd]) -> Int { c.reduce(0) { $0 + (($1["w"] as? Int) ?? 0) } }
-        let sc = Cdp.shown(Cdp.click(400, 300), from: (10, 10), dpr: 2, height: 800, rng: &rng)
-        eq("Cdp.shown click: press and release keep their order, after the moves", kinds(sc.cmds).filter { $0 != "mouseMoved" }, ["mousePressed", "mouseReleased"])
-        let lastMove = sc.cmds.last { ($0["p"] as? [String: Any])?["type"] as? String == "mouseMoved" }?["p"] as? [String: Any]
-        eq("Cdp.shown click: the path ends on the target", "\(lastMove?["x"] ?? 0) \(lastMove?["y"] ?? 0)", "400.0 300.0")
-        eq("Cdp.shown click: the pointer is left on the target", "\(sc.at?.x ?? 0) \(sc.at?.y ?? 0)", "400.0 300.0")
-        let travel = waits(sc.cmds)
-        eq("Cdp.shown click: takes a person's time (0.3 to 1.2 s)", travel >= 300 && travel <= 1200, true)
-        eq("Cdp.shown click: the arrow is drawn at half the point at dpr 2", (sc.cmds.last?["p"] as? [String: Any])?["quad"].map { ($0 as? [Double])?.prefix(2).map { $0 } ?? [] } ?? [], [200, 150])
-        let sd = Cdp.shown(Cdp.drag(10, 10, toX: 300, toY: 10), from: (10, 10), dpr: 1, height: 800, rng: &rng)
-        let held = sd.cmds.filter { ($0["p"] as? [String: Any])?["buttons"] as? Int == 1 && ($0["p"] as? [String: Any])?["type"] as? String == "mouseMoved" }
-        eq("Cdp.shown drag: one path with the button held, ending on the drop", (held.last?["p"] as? [String: Any])?["x"] as? Double ?? 0, 300)
-        eq("Cdp.shown drag: press before the held moves, release after", kinds(sd.cmds).filter { $0 != "mouseMoved" }, ["mousePressed", "mouseReleased"])
-        let st = Cdp.shown(try! Cdp.type("hello"), from: nil, dpr: 1, height: 800, rng: &rng)
-        eq("Cdp.shown type: no pointer, same keys", "\(st.at == nil) \(st.cmds.count)", "true 10")
-        eq("Cdp.shown type: a pace between keys, none before the first", st.cmds.first?["w"] == nil && waits(st.cmds) >= 4 * 70, true)
-        let long = Cdp.shown(try! Cdp.type(String(repeating: "x", count: 300)), from: nil, dpr: 1, height: 800, rng: &rng)
-        eq("Cdp.shown type: over 200 characters keeps no pace", waits(long.cmds), 0)
-        eq("Cdp.fill keys: short text typed key by key", (try? Cdp.fill("ab", keys: true))?.count ?? 0, 6)
-        eq("Cdp.fill keys: a line break still goes in at once", (try? Cdp.fill("a\nb", keys: true))?.last?["m"] as? String ?? "", "Input.insertText")
         print("selftest: \(total) checks, \(failed) failed")
         return failed == 0 ? 0 : 1
-    }
-}
-
-/// A repeatable generator for the checks of `Cdp.shown` (SplitMix64).
-struct Seeded: RandomNumberGenerator {
-    var seed: UInt64
-    mutating func next() -> UInt64 {
-        seed &+= 0x9E3779B97F4A7C15
-        var z = seed
-        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-        return z ^ (z >> 31)
     }
 }

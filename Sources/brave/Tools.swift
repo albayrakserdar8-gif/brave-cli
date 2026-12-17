@@ -71,7 +71,6 @@ final class Tools {
         log("extension reconnected")
         frameIDs = [:]
         focusFrame = [:]
-        pointer = [:]
         let list = (try? ext.listTabs()) ?? []
         var fresh: [Int: Tab] = [:]
         for t in tabs.values {
@@ -517,10 +516,6 @@ final class Tools {
 
     /// Per tab, the frame the last targeted act went to: focus is there, so keys without a target follow it.
     var focusFrame: [Int: Int] = [:]
-
-    /// Per tab, where the drawn pointer was left (viewport point of the top page): the next gesture
-    /// in a tab that is showing starts from there. `Cdp.shown`.
-    var pointer: [Int: (x: Double, y: Double)] = [:]
 
     /// A frame the extension cannot script (srcdoc, about:blank), reached from the top document
     /// as its 1-based index among the iframes. Only same-origin frames whose CSP allows Function.

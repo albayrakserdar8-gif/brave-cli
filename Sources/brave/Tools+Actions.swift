@@ -145,9 +145,6 @@ extension Tools {
         // (seen: the app activated). The in-page click opens such a link in the background instead.
         if !asked, let p = g["p"] as? String, !p.isEmpty { return try back("") }
         let text = a["text"] as? String ?? ""
-        // In a tab the user can see, the gesture plays at a person's pace with a drawn pointer.
-        let dpr = g["dpr"] as? Double
-        let shown = g["vis"] != nil && dpr != nil
         func point() throws -> (Double, Double) {
             guard let x, let y else {
                 _ = try? agentCall(id, ["op": "tout"])
@@ -171,7 +168,7 @@ extension Tools {
                 // The click put the caret where it landed; typing appends.
                 if action == "type" { cmds += try Cdp.key("cmd+ArrowDown") }
             }
-            var typed = action == "fill" ? try Cdp.fill(text, keys: shown) : try Cdp.type(text)
+            var typed = action == "fill" ? try Cdp.fill(text) : try Cdp.type(text)
             if !cmds.isEmpty, !typed.isEmpty { typed[0]["w"] = 120 }
             cmds += typed
             if a["submit"] != nil { cmds += try Cdp.key("Enter") }
@@ -201,25 +198,12 @@ extension Tools {
         default:
             return try back("\(action) has no --cdp mode; drop --cdp")
         }
-        var leftAt: (x: Double, y: Double)?
-        if shown, let dpr {
-            var rng = SystemRandomNumberGenerator()
-            let r = Cdp.shown(cmds, from: pointer[id], dpr: dpr, height: frame == 0 ? ih : .infinity, rng: &rng)
-            cmds = r.cmds
-            leftAt = r.at
-        }
         var fail: String?
-        do {
-            try guardedOp(id) { pos, e in
-                guard let r = try brave.cdp(pos, e, Cdp.held(cmds)) else { return false }
-                fail = r.fail
-                return true
-            }
-        } catch let e as CdpRefused {
-            verifiedURL = verified
-            return try back("--cdp: Brave refused the debugger for this tab (\(e.why)); another extension's frame in the page, often a password manager's, does that. Drop --cdp.")
+        try guardedOp(id) { pos, e in
+            guard let r = try brave.cdp(pos, e, Cdp.held(cmds)) else { return false }
+            fail = r.fail
+            return true
         }
-        if let leftAt { pointer[id] = leftAt }
         verifiedURL = verified
         if let fail {
             _ = try? inFrame(frame) { try agentCall(id, ["op": "tout"]) }

@@ -194,10 +194,8 @@ async function ownBounds() {
 // Trusted input and capture through chrome.debugger (brave's --cdp path). Attaching shows Brave's
 // "started debugging this browser" bar in every window unless Brave was started with
 // --silent-debugger-extension-api; the daemon checks that before it sends this op. Only the
-// methods below are passed on, so a page has little to notice. The only domains enabled are DOM
-// and Overlay, on the first Overlay command: the pointer drawn in a tab that is showing lives in
-// the inspector's overlay, not in the page.
-const CDP_OK = /^(Accessibility\.getFullAXTree|Performance\.getMetrics|Input\.(dispatchMouseEvent|dispatchKeyEvent|insertText)|Emulation\.setFocusEmulationEnabled|Page\.(captureScreenshot|handleJavaScriptDialog|getLayoutMetrics)|Overlay\.(highlightQuad|hideHighlight))$/;
+// methods below are passed on, and no domain is enabled, so a page has little to notice.
+const CDP_OK = /^(Accessibility\.getFullAXTree|Performance\.getMetrics|Input\.(dispatchMouseEvent|dispatchKeyEvent|insertText)|Emulation\.setFocusEmulationEnabled|Page\.(captureScreenshot|handleJavaScriptDialog|getLayoutMetrics))$/;
 const dbg = new Map();     // tab id -> { port, timer }: tabs the debugger is attached to
 const dbgGone = new Map(); // tab id -> why Brave detached it (canceled_by_user, target_closed)
 async function dbgOff(id) {
@@ -253,7 +251,6 @@ const ops = {
     const ax = m.kind === 'ax';
     const r = await ops.cdp({...m, cmds: [{m: ax ? 'Accessibility.getFullAXTree' : 'Performance.getMetrics'}], ms: false}, port);
     if (r.stale) return r;
-    if (r.noattach) throw new Error(r.noattach);
     if (r.fail) throw new Error(r.fail);
     if (ax) return {ok: axText(r.ok[0].nodes, m)};
     const metrics = r.ok[0].metrics;
@@ -442,10 +439,7 @@ const ops = {
     let d = dbg.get(t.id);
     const was = dbgGone.get(t.id);
     if (!d) {
-      // Brave refuses to attach while another extension's frame is in the page (seen: Proton
-      // Pass's, added to a page with a form once the tab shows). The daemon falls back to the page.
-      try { await chrome.debugger.attach({ tabId: t.id }, '1.3'); }
-      catch (e) { return { noattach: String((e && e.message) || e) }; }
+      await chrome.debugger.attach({ tabId: t.id }, '1.3');
       d = { port };
       dbg.set(t.id, d);
       dbgGone.delete(t.id);
@@ -464,7 +458,6 @@ const ops = {
         const t0 = performance.now();
         const metrics = c.m === 'Performance.getMetrics';
         if (metrics) await send('Performance.enable');
-        if (c.m.startsWith('Overlay.') && !d.overlay) { await send('DOM.enable'); await send('Overlay.enable'); d.overlay = true; }
         let r;
         try { r = await send(c.m, c.p); }
         finally { if (metrics) await send('Performance.disable'); }

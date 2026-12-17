@@ -5,8 +5,6 @@
 - `go URL`, `go back`, `go forward`, `go reload` load and wait. Reuse your tab rather than opening many.
 - Every element argument is a ref (`e12`), `--sel CSS` or `--xy X,Y`: `fill --sel '#q' "text"`, `check --sel '#agree'`.
 
-In a tab that is showing, trusted input plays at a person's pace with a drawn pointer (about 1 s more per click, typing about 8 keys a second); tabs in the background stay fast.
-
 ## Reading an action's result
 
 `click e12` (and every other action) ends its line with what happened:
