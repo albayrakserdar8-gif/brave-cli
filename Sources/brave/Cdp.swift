@@ -226,9 +226,106 @@ enum Cdp {
 
     static func insert(_ text: String) -> [Cmd] { [["m": "Input.insertText", "p": ["text": text]]] }
 
-    /// Replaces what the focused field holds.
-    static func fill(_ text: String) throws -> [Cmd] {
-        try key("cmd+a") + (text.isEmpty ? try key("Backspace") : insert(text))
+    /// Replaces what the focused field holds. With `keys` (a tab that is showing) short text on one
+    /// line is typed key by key, as a person fills a field; otherwise it goes in at once.
+    static func fill(_ text: String, keys: Bool = false) throws -> [Cmd] {
+        if keys, !text.isEmpty, text.count <= 200, !text.contains("\n") { return try key("cmd+a") + type(text) }
+        return try key("cmd+a") + (text.isEmpty ? try key("Backspace") : insert(text))
+    }
+
+    // MARK: shown
+    /// The pointer drawn in the inspector's overlay (not the page's DOM): an arrow with its tip at
+    /// the viewport point. Overlay quads land at `dpr` times the point given (measured in Brave
+    /// 1.101 at devicePixelRatio 2, page zoom 100%), so the point is divided by it.
+    static func arrow(_ x: Double, _ y: Double, dpr: Double, pressed: Bool = false) -> Cmd {
+        let k = 1 / max(dpr, 0.25)
+        let shape: [(Double, Double)] = [(0, 0), (0, 18), (4.8, 13.8), (12.6, 12.8)]
+        let quad = shape.flatMap { [(x + $0.0) * k, (y + $0.1) * k] }
+        let fill: Cmd = pressed ? ["r": 29, "g": 78, "b": 216, "a": 0.95] : ["r": 59, "g": 130, "b": 246, "a": 0.9]
+        return ["m": "Overlay.highlightQuad", "p": ["quad": quad, "color": fill, "outlineColor": ["r": 255, "g": 255, "b": 255, "a": 1]]]
+    }
+
+    /// The gesture as it plays in a tab the user can see: the drawn pointer travels from where it
+    /// was (`from`; the first time from below left of the target) along a slight curve that speeds
+    /// up and slows down, a run of moves (a drag) becomes one such path, a press follows a short
+    /// pause and is held for a moment, and keys come at a typing pace (2.4 s at most for 200
+    /// characters; more than that keep no pace). Events, their order and their targets stay the
+    /// same; only moves are added and waits lengthened. Returns where the pointer was left.
+    static func shown<R: RandomNumberGenerator>(_ cmds: [Cmd], from: (x: Double, y: Double)?, dpr: Double, height: Double, rng: inout R) -> (cmds: [Cmd], at: (x: Double, y: Double)?) {
+        var out: [Cmd] = []
+        var at = from
+        let typed = cmds.filter { ($0["p"] as? [String: Any])?["type"] as? String == "keyDown" }.count
+        let pace = typed > 200 ? 0 : min(120, max(25, 2400 / Double(max(typed, 1))))
+        var keys = 0
+        func wait(_ c: Cmd) -> Int { (c["w"] as? Int) ?? (c["w"] as? Double).map { Int($0) } ?? 0 }
+        func isMove(_ c: Cmd) -> Bool { c["m"] as? String == "Input.dispatchMouseEvent" && (c["p"] as? [String: Any])?["type"] as? String == "mouseMoved" }
+        func travel(_ p: [String: Any], _ x: Double, _ y: Double, first: Int) {
+            let a = at ?? (x: max(4, x - 160), y: y + 100 < height ? y + 100 : max(4, y - 100))
+            at = (x, y)
+            let dx = x - a.x, dy = y - a.y, dist = (dx * dx + dy * dy).squareRoot()
+            let steps = dist < 1 ? 1 : min(30, max(6, Int(dist / 22)))
+            let dt = dist < 1 ? 0 : Int(min(750, max(220, 180 + dist * 0.5)) / Double(steps))
+            // A bend to one side, as a wrist makes; the curve's control points sit off the straight line.
+            let bend = Double.random(in: 0.06...0.2, using: &rng) * (Bool.random(using: &rng) ? 1 : -1) * dist
+            let nx = dist < 1 ? 0 : -dy / dist, ny = dist < 1 ? 0 : dx / dist
+            let c1 = (x: a.x + dx * 0.3 + nx * bend, y: a.y + dy * 0.3 + ny * bend)
+            let c2 = (x: a.x + dx * 0.75 + nx * bend * 0.5, y: a.y + dy * 0.75 + ny * bend * 0.5)
+            let held = (p["buttons"] as? Int ?? 0) != 0
+            for s in 1...steps {
+                let t = Double(s) / Double(steps)
+                let e = t * t * t * (10 - 15 * t + 6 * t * t)  // minimum-jerk easing
+                let u = 1 - e
+                var px = u * u * u * a.x + 3 * u * u * e * c1.x + 3 * u * e * e * c2.x + e * e * e * x
+                var py = u * u * u * a.y + 3 * u * u * e * c1.y + 3 * u * e * e * c2.y + e * e * e * y
+                if s == steps { px = x; py = y }
+                px = max(0, px); py = max(0, py)
+                var draw = arrow(px, py, dpr: dpr, pressed: held)
+                draw["w"] = s == 1 ? max(first, dt) : dt
+                var q = p
+                q["type"] = "mouseMoved"; q["x"] = px; q["y"] = py; q["clickCount"] = 0
+                out += [draw, ["m": "Input.dispatchMouseEvent", "p": q]]
+            }
+        }
+        for (i, c0) in cmds.enumerated() {
+            var c = c0
+            let p = c["p"] as? [String: Any] ?? [:]
+            let type = p["type"] as? String ?? ""
+            if c["m"] as? String == "Input.dispatchMouseEvent", let x = p["x"] as? Double, let y = p["y"] as? Double {
+                if type == "mouseMoved" {
+                    if i + 1 < cmds.count, isMove(cmds[i + 1]) { continue }
+                    travel(p, x, y, first: wait(c))
+                    continue
+                }
+                if at.map({ abs($0.x - x) > 0.5 || abs($0.y - y) > 0.5 }) ?? true {
+                    var q = p
+                    q["button"] = "none"; q["buttons"] = 0
+                    travel(q, x, y, first: 0)
+                }
+                switch type {
+                case "mousePressed":
+                    var draw = arrow(x, y, dpr: dpr, pressed: true)
+                    let again = (p["clickCount"] as? Int ?? 1) > 1
+                    draw["w"] = max(wait(c), again ? Int.random(in: 60...110, using: &rng) : Int.random(in: 80...160, using: &rng))
+                    c["w"] = 15
+                    out += [draw, c]
+                case "mouseReleased":
+                    c["w"] = max(wait(c), Int.random(in: 50...110, using: &rng))
+                    out += [c, arrow(x, y, dpr: dpr)]
+                default:
+                    out.append(c)
+                }
+            } else if c["m"] as? String == "Input.dispatchKeyEvent", type == "keyDown" || type == "rawKeyDown" {
+                if keys > 0 {
+                    let base = type == "keyDown" ? pace : 90
+                    if base > 0 { c["w"] = max(wait(c), Int(base * Double.random(in: 0.6...1.5, using: &rng))) }
+                }
+                keys += 1
+                out.append(c)
+            } else {
+                out.append(c)
+            }
+        }
+        return (out, at)
     }
 
     /// The gesture with the page kept rendering for its length: a tab that is not showing answers

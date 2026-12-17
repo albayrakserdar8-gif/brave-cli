@@ -10,9 +10,15 @@ extension Tools {
         // Only the visible tab of a window can be captured.
         try sync()
         guard let tab = tabs[id] else { throw gone(id) }
+        // The drawn pointer (`Cdp.shown`) stays out of pictures; the next gesture draws it again.
+        if pointer[id] != nil, cdpDown() == nil {
+            try? guardedOp(id) { pos, e in try brave.cdp(pos, e, [["m": "Overlay.hideHighlight"]]) != nil }
+        }
         var back: Tab?
         // A tab that is not showing is captured through the debugger where it is: no tab is selected.
-        if !tab.visible, cdpDown() == nil { return try cdpShot(id, a) }
+        if !tab.visible, cdpDown() == nil {
+            do { return try cdpShot(id, a) } catch is CdpRefused {}  // another extension's frame: select the tab instead
+        }
         if !tab.visible {
             guard !background else { throw ToolError("--background cannot capture a tab that is not showing: " + (cdpDown() ?? "") + ". Or drop --background (the tab is shown for a moment).") }
             back = tabs.values.first { $0.pos.wid == tab.pos.wid && $0.visible }
