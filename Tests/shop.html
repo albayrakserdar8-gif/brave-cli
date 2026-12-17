@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Shop</title>
+<!-- Search results like Amazon's: each card is an image box beside one details block, the record id
+     is data-asin on the outer card, and a sponsored copy of a result repeats its id. table should take
+     the 6 results, not the 4-item "related" strip, and keep each id once. -->
+<div class="strip"><h3>Related searches</h3>
+  <a class="rel" href="s?k=a"><b>termos</b> <i>12 results</i></a><a class="rel" href="s?k=b"><b>matara</b> <i>9 results</i></a>
+  <a class="rel" href="s?k=c"><b>kupa</b> <i>30 results</i></a><a class="rel" href="s?k=d"><b>şişe</b> <i>7 results</i></a></div>
+<div class="slot"></div>
+<script>
+var s=document.querySelector('.slot'),ids=['A1','A2','A3','A2','A4','A5','A6'];
+ids.forEach(function(id,i){var d=document.createElement('div');d.className='col-4 result';d.setAttribute('data-asin',id);d.setAttribute('data-uuid','u'+i);
+  d.innerHTML='<div class="inner"><div class="card"><div class="img"><a href="dp/'+id+'"><img alt="" src="data:,"></a></div>'+
+    '<div class="details"><h2><a href="dp/'+id+'">Steel bottle '+id+(i===3?' (Sponsored)':'')+'</a></h2>'+
+    '<div class="rating">4,'+i+' ('+(10+i)+')</div><div class="price">'+(100+i)+',00 TL</div></div></div></div>';
+  s.appendChild(d)});
+</script>

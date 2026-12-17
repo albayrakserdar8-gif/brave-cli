@@ -110,7 +110,7 @@ Just ask the agent:
 | `tabs`, `open URL [--private] [--window]`, `[T] show`, `T close`, `close --agents` | List, open (in the background, or in a window of its own), show, close tabs; `--agents` closes every agent tab not on screen |
 | `T go URL\|back\|forward\|reload [--delay S]` | Load and wait |
 | `T read`, `T text`, `T links` | Controls with refs, page as markdown, links; `-q` to search (`-q '/regex/i'` too), `--diff` for changes only |
-| `T table [--rows CSS] [--json]` | A table or list of cards as TSV/JSON, with each row's link and `data-id`; without `--rows` it finds repeated cards itself |
+| `T table [--rows CSS] [--json]` | A table or list of cards as TSV/JSON, with each row's link and id (`data-id`, `data-asin`…; repeated ids kept once); without `--rows` it finds repeated cards itself |
 | `T crawl [--next TEXT] [--pages N]` | `table` on each page of a paged list, following "Next", merged and deduplicated |
 | `rate [SITE [S\|off\|reset]]` | Seconds between page loads per site (`rate example.com 8-14`), saved; `reset` ends a hold after a block page |
 | `T click R`, `dblclick`, `hover`, `fill`, `type`, `select`, `key`, `scroll`, `wait`, `upload`, `drop`, `dialog` | Act on the page (`drop` drops files on a drop zone) |

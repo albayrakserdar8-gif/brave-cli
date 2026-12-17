@@ -620,7 +620,14 @@ enum PageAgent {
           var c=x.closest('h1,h2,h3,h4,h5,h6,[class*=title],[class*=name]');if(c&&el.contains(c))s*=2;
           if(s>bs){bs=s;best=x}});
         best=best||first;return best?best.href:''}
-      function cells(el){var c=[].filter.call(el.children,vis);return(c.length?c:[el]).map(ct)}
+      // Where a row's cells are: down through wrappers whose only child with text holds all of the
+      // row's text (an image box beside one details block, as on Amazon), at most 8 levels.
+      function cellEl(el){for(var d=0;d<8;d++){var c=[].filter.call(el.children,vis),t=c.filter(function(x){return ct(x)});
+          if(t.length!==1||!t[0].children.length||ct(t[0])!==ct(el))break;el=t[0]}return el}
+      // A record id: data-id, data-asin or data-sku, else any data-*id.
+      function idOf(e){var id=e.getAttribute('data-id')||e.getAttribute('data-asin')||e.getAttribute('data-sku')||'';
+        if(!id)[].some.call(e.attributes,function(x){if(/^data-[\w-]*id$/i.test(x.name)&&x.value){id=x.value;return true}});return id}
+      function cells(el){el=cellEl(el);var c=[].filter.call(el.children,vis);return(c.length?c:[el]).map(ct)}
       // Siblings sharing tag and first class (a product grid, search results), each followed down
       // through single-child wrappers (li > article). Menus fall out: one cell, short text, or nav.
       function cards(){var skip='nav,header,footer,select,[role=navigation],[role=menu],[role=menubar],[role=tablist]',top=null;
@@ -639,7 +646,10 @@ enum PageAgent {
         // A selector for --rows / crawl that matches these cards and nothing else.
         var e0=top.rows[0].el,it=top.rows[0].it,n=top.rows.length,pin=false,sel=sig(e0);
         function cnt(q){try{return[].filter.call(document.querySelectorAll(q),vis).length}catch(x){return-1}}
-        if(cnt(sel)!==n){var q=sig(top.p)+' > '+sig(it)+(it!==e0?' > '+sig(e0):'');if(cnt(q)===n)sel=q;else sel=null}
+        // The outer card comes first when only it carries the record id, so --rows keeps the ids.
+        var outer=[sig(top.p)+' > '+sig(it),sig(it)],qs=[sig(e0),sig(top.p)+' > '+sig(it)+(it!==e0?' > '+sig(e0):'')];
+        qs=it!==e0&&idOf(it)&&!idOf(e0)?outer.concat(qs):qs.concat(outer);
+        sel=qs.filter(function(q){return cnt(q)===n})[0]||null;
         if(sel)pin=true;else sel=sig(e0);
         return{rows:top.rows,sel:sel,pin:pin}}
       var head=null,rows=[],src,tb=false;
@@ -656,7 +666,7 @@ enum PageAgent {
         else if(!t)throw new Error('no table or repeated cards here; give --rows CSS (one match per row)');
       }
       // Card columns are named after the first card's cells (h3, price_color), when those differ.
-      if(src&&rows.length){var hn=[].filter.call(rows[0].el.children,vis).map(function(e){return(e.classList[0]||e.tagName.toLowerCase()).replace(/[\t\n]/g,'')});
+      if(src&&rows.length){var hn=[].filter.call(cellEl(rows[0].el).children,vis).map(function(e){return(e.classList[0]||e.tagName.toLowerCase()).replace(/[\t\n]/g,'')});
         if(hn.length>1&&new Set(hn).size===hn.length)head=hn}
       if(!src){
         // Expand colspan and rowspan into a plain grid, so columns line up. Leading header rows
@@ -683,10 +693,13 @@ enum PageAgent {
           rows=m;sep()}}
       if(!rows.length)throw new Error('the table has no data rows');
       rows.forEach(function(r){while(r.c.length<w)r.c.push('');r.c.length=w;
-        var id=r.el.getAttribute('data-id')||'';if(!id)[].some.call(r.el.attributes,function(x){if(/^data-[\w-]*id$/i.test(x.name)&&x.value){id=x.value;return true}});
+        // The record id, on the row or the card around it.
+        var id='';[r.el,r.it].some(function(e){return e&&(id=idOf(e))});
         if(!id&&/\d/.test(r.el.id)&&r.el.id.length<=40){id=r.el.id;r.idw=1}r.id=id;r.l=mainLink(r.el)});
       // An element id is a record id only when the rows all carry one: a few rows with a generated id (Wikipedia's mw…) are not.
       var weak=rows.filter(function(r){return r.idw}).length;if(weak&&weak<rows.length*0.8)rows.forEach(function(r){if(r.idw)r.id=''});
+      // A record listed twice (a sponsored copy of a result) is kept once.
+      var seen=new Set(),dup=0;rows=rows.filter(function(r){if(!r.id)return true;if(seen.has(r.id)){dup++;return false}seen.add(r.id);return true});
       head=(head||[]).slice(0,w);while(head.length<w)head.push('');
       // Columns empty in every row (images, checkboxes) are left out.
       var keep=[];for(var i=0;i<w;i++)if(rows.some(function(r){return r.c[i]}))keep.push(i);
@@ -697,7 +710,7 @@ enum PageAgent {
         while(used.has(name))name=base+'_'+i++;suffix.set(base,i);used.add(name);return name});
       if(hasL)names.push('link');if(hasId)names.push('id');
       var out=rows.map(function(r){var v=keep.map(function(i){return r.c[i]});if(hasL)v.push(r.l);if(hasId)v.push(r.id);return v});
-      var note='\n\x1e'+rows.length+' rows from '+nox(src).replace(/\s+/g,' ');
+      var note='\n\x1e'+rows.length+' rows from '+nox(src).replace(/\s+/g,' ')+(dup?'; '+dup+' with a repeated id left out':'');
       if(a.json){
         // Count array delimiters and commas in the cap. Never slice a JSON value.
         var parts=[],size=2;

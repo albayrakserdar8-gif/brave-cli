@@ -14,7 +14,7 @@ EOF
 
 - Several statements need `return`. Strings print as plain text, other values as JSON. Async code is fine; 15 s limit.
 - It runs in the top frame only; frame content: `read`/`text`.
-- Use it for data `read` and `text` do not show. Do not click or type with it when `click`/`fill` can.
+- Use it for data `read` and `text` do not show. Extracting rows yourself: try `table --rows` first; else scope each field's selector to its card, deduplicate by a record id (`data-asin`, `data-id`) and check a few rows against `text` before reporting. Do not click or type with it when `click`/`fill` can.
 - `(page CSP blocks eval: …)` on stderr is normal on strict sites (GitHub, Hacker News): the code ran and the result is right; it only could not see the page's own JavaScript variables (`window.app…`). DOM reads work.
 - Output is capped at 4000 chars: `--max 0` or `-o FILE` for more.
 

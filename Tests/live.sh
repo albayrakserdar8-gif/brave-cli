@@ -603,6 +603,10 @@ holds "failed crawl preserves old output" test "$(cat "$tmp/previous.tsv")" = se
 s "$T" go "$URL/table-edge.html?duplicate" --delay 0
 s "$T" table --json
 json "duplicate and metadata headers retain every value" 'rc==0 and d["rows"]==[{"Price":"10","Price_2":"20","id_2":"original","link_2":"label","__proto__":"value","id":"42","link":a[0]}]' "$URL/item"
+s "$T" go "$URL/shop.html" --delay 0
+s "$T" table --json
+json "table: image-and-details cards win over a smaller strip, ids from the outer card, a repeated id once" \
+  'rc==0 and [r["id"] for r in d["rows"]]==["A1","A2","A3","A4","A5","A6"] and d["rows"][0]["link"].endswith("/dp/A1") and "Steel bottle A1" in d["rows"][0].values() and "1 with a repeated id left out" in d["notes"][0]'
 s "$T" go "$URL/table-edge.html?cap" --delay 0
 s "$T" table --json --max 6 -o "$tmp/cut.json"
 json "short JSON cap writes a valid empty array" 'rc==0 and json.load(open(d["file"]))==[] and "2 rows omitted" in str(d["notes"])'

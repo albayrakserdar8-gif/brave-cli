@@ -114,6 +114,9 @@ parses '"action":"resize","height":844,"tab":"t5","width":390' t5 resize 390 844
 check "resize needs two sizes" test "$(code t3 resize 390)" = 2
 check "resize refuses tiny sizes" test "$(code t3 resize 10 10)" = 2
 parses '"window":true' open x.com --window
+parses '"args":{"action":"new","idonly":true,"url":"x.com"},"out":null,"tool":"tabs"' open x.com --background --id-only
+parses '"mode":"text","tab":"t5"},"out":null,"tool":"read"' t5 text --background
+check "show does not take --background" test "$(code t3 show --background)" = 2
 parses '"code":"el.value","ref":"e3","tab":"t5"' t5 js el.value e3
 parses '"code":"el.value","selector":"#q"' t5 js el.value --sel '#q'
 check "js with a frame ref is a usage error" test "$(code t3 js el.value f1e3)" = 2

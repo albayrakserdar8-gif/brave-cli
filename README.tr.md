@@ -110,7 +110,7 @@ Ajana doğrudan söylemen yeterli:
 | `tabs`, `open URL [--private] [--window]`, `[T] show`, `T close`, `close --agents` | Sekmeleri listeler, (arka planda ya da kendi penceresinde) açar, gösterir, kapatır; `--agents` ekranda olmayan bütün ajan sekmelerini kapatır |
 | `T go URL\|back\|forward\|reload [--delay S]` | Yükler ve bekler |
 | `T read`, `T text`, `T links` | Ref'li öğeler, markdown olarak sayfa, bağlantılar; `-q` ile arama (`-q '/regex/i'` de olur), `--diff` ile yalnızca değişen |
-| `T table [--rows CSS] [--json]` | Bir tabloyu ya da kart listesini TSV/JSON olarak verir; her satırın bağlantısı ve `data-id`'si de eklenir; `--rows` verilmezse tekrar eden kartları kendisi bulur |
+| `T table [--rows CSS] [--json]` | Bir tabloyu ya da kart listesini TSV/JSON olarak verir; her satırın bağlantısı ve kimliği (`data-id`, `data-asin`…; tekrar eden kimlik bir kez) de eklenir; `--rows` verilmezse tekrar eden kartları kendisi bulur |
 | `T crawl [--next METİN] [--pages N]` | Sayfalı bir listenin her sayfasında `table` çalıştırır, "Sonraki"yi izler; sonuçları birleştirir, tekrarları atar |
 | `rate [SİTE [S\|off\|reset]]` | Site başına sayfa yüklemeleri arası saniye (`rate example.com 8-14`); kalıcıdır; `reset` engel sayfasından sonraki bekletmeyi bitirir |
 | `T click R`, `dblclick`, `hover`, `fill`, `type`, `select`, `key`, `scroll`, `wait`, `upload`, `drop`, `dialog` | Sayfada işlem yapar (`drop` dosyaları bir bırakma alanına bırakır) |

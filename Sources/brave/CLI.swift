@@ -71,6 +71,7 @@ enum CLI {
         --max N caps output (read/text/links/table 6000, js 4000; 0 = all); -o FILE writes it all.
         Notes such as "… N more chars" go to stderr (merged into stdout: after the data, as "note: …").
         --background on input and shot: never raise Brave, switch tabs or send OS events.
+        open, go and the reading verbs never do: there --background is accepted and ignored.
         Input is trusted (real mouse and keys, sent to the tab where it is) when `brave status` says so,
         else in-page events. --cdp: fail unless trusted (also on scroll, drag). --synthetic: in-page events.
         --json (any verb): one JSON object on stdout (ok, kind, tab, url, text or rows, notes), nothing on stderr.
@@ -109,11 +110,15 @@ enum CLI {
         for verb in ["click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll", "check", "uncheck", "select", "upload", "drop", "dialog", "shot"] {
             options[verb]?.insert("background")
         }
+        // Verbs that never bring Brave forward take --background too and ignore it (`backgroundNoop`),
+        // so an agent that adds it to every call does not fail with a usage error.
+        for verb in backgroundNoop { options[verb]?.insert("background") }
         for verb in ["click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll"] {
             options[verb]?.formUnion(["cdp", "synthetic"])
         }
         return options
     }()
+    static let backgroundNoop: Set = ["open", "go", "read", "text", "links", "table", "crawl", "wait", "js", "pdf"]
     private static let global: Set = ["diff-shot", "tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate"]
 
     static func isRef(_ s: String) -> Bool { s.wholeMatch(of: #/(f\d+)?e\d+/#) != nil }
@@ -236,7 +241,7 @@ enum CLI {
             guard pos.count == 1 else { throw bad(pos.isEmpty ? "\(verb) needs \(what)" : "unexpected \(pos.dropFirst().joined(separator: " ")) (quote text with spaces)") }
             return pos.removeFirst()
         }
-        if f.contains("background") {
+        if f.contains("background"), !backgroundNoop.contains(verb) {
             guard !f.contains("os") else { throw bad("--background and --os are mutually exclusive") }
             args["background"] = true
         }
