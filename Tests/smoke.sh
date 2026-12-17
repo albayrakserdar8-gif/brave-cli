@@ -1,8 +1,8 @@
 #!/bin/bash
-# CLI smoke test: needs no Safari permission. Run from the project root after building.
-BIN="$(cd "$(dirname "${1:-.build/release/safari}")" && pwd)/$(basename "${1:-.build/release/safari}")"
-export SAFARI_CLI_HOME="/tmp/safari-cli-smoke-$$"
-trap '"$BIN" stop >/dev/null 2>&1; rm -rf "$SAFARI_CLI_HOME"' EXIT
+# CLI smoke test: needs no Brave permission. Run from the project root after building.
+BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
+export BRAVE_CLI_HOME="/tmp/brave-cli-smoke-$$"
+trap '"$BIN" stop >/dev/null 2>&1; rm -rf "$BRAVE_CLI_HOME"' EXIT
 fail=0
 
 check() {  # name, then a command that must succeed
@@ -10,10 +10,10 @@ check() {  # name, then a command that must succeed
   if "$@" >/dev/null 2>&1; then echo "ok   $name"; else echo "FAIL $name"; fail=1; fi
 }
 code() { "$BIN" "$@" >/dev/null 2>&1; echo $?; }
-parses() {  # expected JSON fragment, then a command line (bash_env_tN: SAFARI_TAB=tN)
+parses() {  # expected JSON fragment, then a command line (bash_env_tN: BRAVE_TAB=tN)
   local want="$1"; shift
   local env=()
-  if [[ $1 == bash_env_t* ]]; then env=(env "SAFARI_TAB=${1#bash_env_}"); shift; fi
+  if [[ $1 == bash_env_t* ]]; then env=(env "BRAVE_TAB=${1#bash_env_}"); shift; fi
   local got; got=$("${env[@]}" "$BIN" --parse "$@" 2>&1)
   if [[ "$got" == *"$want"* ]]; then echo "ok   parse: $*"; else echo "FAIL parse: $* → $got"; fail=1; fi
 }
@@ -85,7 +85,8 @@ parses '"max_chars":300' t5 read --max=300
 parses '"action":"select","ref":"e9","tab":"t5","text":"brown fox"' t5 select e9 "brown fox"
 parses '"timeout":5,"wait":true},"out":null,"tool":"downloads"' downloads --wait --timeout 5
 check "downloads takes no tab" test "$(code t3 downloads)" = 2
-check "downloads lists without a daemon" bash -c '"$0" downloads >/dev/null && [ ! -S "$SAFARI_CLI_HOME/sock" ]' "$BIN"
+# downloads asks the extension through the daemon: 0, or 1 when no extension is connected. Stop that daemon again.
+check "downloads runs" bash -c '"$0" downloads >/dev/null 2>&1; r=$?; "$0" stop >/dev/null 2>&1; [ $r -le 1 ] && [ ! -S "$BRAVE_CLI_HOME/sock" ]' "$BIN"
 check "make install dry run" make -n install
 parses '"max_chars":0,"tab":"t5"},"out":"f.txt","tool":"js"' t5 js 1 -o f.txt
 parses '"max_chars":0,"mode":"text"' t5 text -o f.md
@@ -112,9 +113,9 @@ parses '"window":true' open x.com --window
 parses '"code":"el.value","ref":"e3","tab":"t5"' t5 js el.value e3
 parses '"code":"el.value","selector":"#q"' t5 js el.value --sel '#q'
 check "js with a frame ref is a usage error" test "$(code t3 js el.value f1e3)" = 2
-check "bad SAFARI_TAB is a usage error" bash -c 'SAFARI_TAB=five "$0" read >/dev/null 2>&1; [ $? = 2 ]' "$BIN"
-check "SAFARI_TAB is ignored by global verbs" bash -c 'SAFARI_TAB=t9 "$0" --parse open x.com | grep -qv t9' "$BIN"
-check "an explicit tab beats SAFARI_TAB" bash -c 'SAFARI_TAB=t9 "$0" --parse t5 read | grep -q "\"tab\":\"t5\""' "$BIN"
+check "bad BRAVE_TAB is a usage error" bash -c 'BRAVE_TAB=five "$0" read >/dev/null 2>&1; [ $? = 2 ]' "$BIN"
+check "BRAVE_TAB is ignored by global verbs" bash -c 'BRAVE_TAB=t9 "$0" --parse open x.com | grep -qv t9' "$BIN"
+check "an explicit tab beats BRAVE_TAB" bash -c 'BRAVE_TAB=t9 "$0" --parse t5 read | grep -q "\"tab\":\"t5\""' "$BIN"
 parses '"ref":"e4","tab":"t5"},"out":null,"tool":"locator"' t5 locator e4
 parses '"ref":"e4","secs":0,"tab":"t5"},"out":null,"tool":"highlight"' t5 highlight e4 --for 0
 parses '"hide":true,"tab":"t5"},"out":null,"tool":"highlight"' t5 highlight --hide
@@ -151,10 +152,10 @@ parses '"action":"click","json":true,"ref":"e3"' t5 click e3 --json
 parses '"text":"--json"' t5 fill e4 -- --json
 parses '"json":true,"max_chars":0,"rows":".card"' t5 table --rows .card --json
 parses '"json":true,"max_chars":500' t5 table --json --max 500
-check "help --json is one JSON object" bash -c '"$0" help --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and \"safari\" in d[\"text\"]"' "$BIN"
-out=$("$BIN" t3 click --json 2>"$SAFARI_CLI_HOME.err"); rc=$?
-check "--json usage error: exit 2, kind usage, nothing on stderr" bash -c '[ "$1" = 2 ] && [ ! -s "$3" ] && python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"kind\"]==\"usage\"" "$2"' _ "$rc" "$out" "$SAFARI_CLI_HOME.err"
-rm -f "$SAFARI_CLI_HOME.err"
+check "help --json is one JSON object" bash -c '"$0" help --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and \"brave\" in d[\"text\"]"' "$BIN"
+out=$("$BIN" t3 click --json 2>"$BRAVE_CLI_HOME.err"); rc=$?
+check "--json usage error: exit 2, kind usage, nothing on stderr" bash -c '[ "$1" = 2 ] && [ ! -s "$3" ] && python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"kind\"]==\"usage\"" "$2"' _ "$rc" "$out" "$BRAVE_CLI_HOME.err"
+rm -f "$BRAVE_CLI_HOME.err"
 check "record needs a tab" test "$(code record)" = 2
 parses '"full":true,"tab":"t5"},"out":null,"tool":"screenshot"' t5 shot --full
 check "shot --full with an element is a usage error" test "$(code t3 shot e4 --full)" = 2
@@ -171,20 +172,28 @@ parses '"act":"save","file":"/tmp/s.json","tab":"t5"},"out":null,"tool":"state"'
 check "state needs a file" test "$(code t3 state save)" = 2
 parses '"tab":"t5"},"out":"p.pdf","tool":"pdf"' t5 pdf -o p.pdf
 check "state needs save or load" test "$(code t3 state keep f.json)" = 2
-mkdir -p "$SAFARI_CLI_HOME/pdfdir"; echo keep >"$SAFARI_CLI_HOME/pdfdir/inside"
-check "pdf -o a folder: exit 1, folder intact, no daemon" bash -c '"$0" t5 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1/inside")" = keep ] && [ ! -S "$SAFARI_CLI_HOME/sock" ]' "$BIN" "$SAFARI_CLI_HOME/pdfdir"
-check "pdf -o in a missing folder: exit 1" test "$(code t5 pdf -o "$SAFARI_CLI_HOME/nope/a.pdf")" = 1
+mkdir -p "$BRAVE_CLI_HOME/pdfdir"; echo keep >"$BRAVE_CLI_HOME/pdfdir/inside"
+check "pdf -o a folder: exit 1, folder intact, no daemon" bash -c '"$0" t5 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1/inside")" = keep ] && [ ! -S "$BRAVE_CLI_HOME/sock" ]' "$BIN" "$BRAVE_CLI_HOME/pdfdir"
+check "pdf -o in a missing folder: exit 1" test "$(code t5 pdf -o "$BRAVE_CLI_HOME/nope/a.pdf")" = 1
 
 out=$("$BIN" status 2>&1)
 check "daemon starts and answers status" grep -q "daemon pid" <<<"$out"
 pid=$(sed -E 's/daemon pid ([0-9]+).*/\1/' <<<"$out")
 check "second call reaches the same daemon" bash -c '"$0" status | grep -q "pid $1 "' "$BIN" "$pid"
-# Needs Safari: the unknown id makes the daemon list Safari's tabs.
+# Old, PID-based state must never be used to signal a process or claim a partial file.
+printf partial >"$BRAVE_CLI_HOME/partial.mp4"
+printf '{"pid":999999,"file":"%s/partial.mp4","tab":"t1"}' "$BRAVE_CLI_HOME" >"$BRAVE_CLI_HOME/video.json"
+check "legacy video state fails safely" test "$(code video stop)" = 1
+check "legacy video leaves the file intact" test "$(cat "$BRAVE_CLI_HOME/partial.mp4")" = partial
+mv "$BRAVE_CLI_HOME/video.json" "$BRAVE_CLI_HOME/legacy.json"
+check "video stop without session" test "$(code video stop)" = 1
+check "select --os fails before acting" test "$(code t5 select e1 name --os)" = 2
+# Needs Brave: the unknown id makes the daemon list Brave's tabs.
 check "tool errors exit 1" test "$(code t999 read)" = 1
 reply=$(python3 -c '
 import socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
-s.sendall(b"{\"v\":\"other-build\",\"tool\":\"status\"}\n"); print(s.makefile().readline())' "$SAFARI_CLI_HOME/sock")
+s.sendall(b"{\"v\":\"other-build\",\"tool\":\"status\"}\n"); print(s.makefile().readline())' "$BRAVE_CLI_HOME/sock")
 check "another build gets restart" grep -q '"restart":true' <<<"$reply"
 out=$("$BIN" status 2>&1)
 check "client restarts the daemon" bash -c '[[ "$1" == *"daemon pid"* && "$1" != *"pid $2 "* ]]' _ "$out" "$pid"
@@ -195,24 +204,24 @@ check "no 2-4 s on this machine" bash -c '"$0" --reserve http://127.0.0.1:9/a >/
 check "--delay 0 skips the 2-4 s" bash -c '"$0" --reserve https://z.org/a 0 0 >/dev/null; [ "$("$0" --reserve https://z.org/b 0 0)" = 0.0 ]' "$BIN"
 check "rate SITE reset" bash -c '"$0" rate x.com reset | grep -q "x.com was not held"' "$BIN"
 check "rate set" bash -c '"$0" rate example.com 2-3 | grep -q "2-3 s"' "$BIN"
-check "rate saved" grep -q '"example.com"' "$SAFARI_CLI_HOME/rate.json"
+check "rate saved" grep -q '"example.com"' "$BRAVE_CLI_HOME/rate.json"
 check "first page of a paced site goes at once" test "$("$BIN" --reserve https://www.example.com/a)" = 0.0
 check "next page waits the site's pace" bash -c 'w=$("$0" --reserve https://sub.example.com/b); [[ $w == 2.* || $w == 3.0 ]]' "$BIN"
 check "rate off" bash -c '"$0" rate example.com off | grep -q "no longer"' "$BIN"
 check "--delay paces an unpaced site" bash -c '"$0" --reserve https://x.org 1 1 >/dev/null; [ "$("$0" --reserve https://x.org 1 1)" = 1.0 ]' "$BIN"
 check "stop" bash -c '"$0" stop | grep -q stopped' "$BIN"
 
-size=$(wc -c < Skill/safari-browser/SKILL.md)
+size=$(wc -c < Skill/brave-browser/SKILL.md)
 echo "skill: $size chars, about $((size / 4)) tokens"
 check "skill stays under 5000 chars" test "$size" -lt 5000
-for f in Skill/safari-browser/references/*.md; do
+for f in Skill/brave-browser/references/*.md; do
   check "$(basename "$f") stays under 4000 chars" test "$(wc -c < "$f")" -lt 4000
 done
 # With every bridge port taken, a new daemon cannot reach the extension: commands must say so.
 "$BIN" stop >/dev/null 2>&1
 python3 -c '
 import socket, time
-held, todo = [], set(range(47391, 47400))
+held, todo = [], set(range(47411, 47420))
 end = time.time() + 2.5   # a daemon that was just stopped may still hold its port
 while todo and time.time() < end:
     for p in sorted(todo):
@@ -224,20 +233,20 @@ while todo and time.time() < end:
 time.sleep(6)' &
 holder=$!
 sleep 3
-out=$("$BIN" t999 read --json 2>"$SAFARI_CLI_HOME/err"); rc=$?
-check "no extension, --json: exit 1, kind offline, one JSON line, nothing on stderr" bash -c '[ "$1" = 1 ] && [ ! -s "$3" ] && python3 -c "import json,sys; assert len(sys.argv[1].splitlines())==1; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"kind\"]==\"offline\" and d[\"tab\"]==\"t999\", d" "$2" || { echo "$2" >&2; false; }' _ "$rc" "$out" "$SAFARI_CLI_HOME/err"
-out=$("$BIN" t999 crawl --json 2>"$SAFARI_CLI_HOME/err"); rc=$?
-check "no extension, crawl --json: exit 1, rows [], the error in the envelope" bash -c '[ "$1" = 1 ] && [ ! -s "$3" ] && python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"rows\"]==[] and \"page 1\" in d[\"error\"], d" "$2" || { echo "$2" >&2; false; }' _ "$rc" "$out" "$SAFARI_CLI_HOME/err"
+out=$("$BIN" t999 read --json 2>"$BRAVE_CLI_HOME/err"); rc=$?
+check "no extension, --json: exit 1, kind offline, one JSON line, nothing on stderr" bash -c '[ "$1" = 1 ] && [ ! -s "$3" ] && python3 -c "import json,sys; assert len(sys.argv[1].splitlines())==1; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"kind\"]==\"offline\" and d[\"tab\"]==\"t999\", d" "$2" || { echo "$2" >&2; false; }' _ "$rc" "$out" "$BRAVE_CLI_HOME/err"
+out=$("$BIN" t999 crawl --json 2>"$BRAVE_CLI_HOME/err"); rc=$?
+check "no extension, crawl --json: exit 1, rows [], the error in the envelope" bash -c '[ "$1" = 1 ] && [ ! -s "$3" ] && python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"ok\"] is False and d[\"rows\"]==[] and \"page 1\" in d[\"error\"], d" "$2" || { echo "$2" >&2; false; }' _ "$rc" "$out" "$BRAVE_CLI_HOME/err"
 out=$("$BIN" t999 read 2>&1); rc=$?
 check "no extension: commands fail with the setup message" bash -c '[ "$1" = 1 ] && [[ $2 == *"extension is not connected"* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"
 check "no extension: status says why" bash -c '"$0" status | grep -q "NOT connected"' "$BIN"
-echo old-bytes >"$SAFARI_CLI_HOME/existing.pdf"
-check "pdf that fails keeps the old file" bash -c '"$0" t999 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1")" = old-bytes ]' "$BIN" "$SAFARI_CLI_HOME/existing.pdf"
+echo old-bytes >"$BRAVE_CLI_HOME/existing.pdf"
+check "pdf that fails keeps the old file" bash -c '"$0" t999 pdf -o "$1" >/dev/null 2>&1; [ $? = 1 ] && [ "$(cat "$1")" = old-bytes ]' "$BIN" "$BRAVE_CLI_HOME/existing.pdf"
 # crawl reports a failed page as a note: marked "note: " only when stdout and stderr are one stream.
 out=$("$BIN" t999 crawl 2>&1); rc=$?
-check "merged streams: notes are marked" bash -c '[ "$1" = 1 ] && [[ $2 == "note: safari: page 1: "* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"
+check "merged streams: notes are marked" bash -c '[ "$1" = 1 ] && [[ $2 == "note: brave: page 1: "* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"
 out=$("$BIN" t999 crawl 2>&1 >/dev/null)
-check "separate streams: notes are not marked" bash -c '[[ $1 == "safari: page 1: "* ]] || { echo "$1" >&2; false; }' _ "$out"
+check "separate streams: notes are not marked" bash -c '[[ $1 == "brave: page 1: "* ]] || { echo "$1" >&2; false; }' _ "$out"
 "$BIN" stop >/dev/null 2>&1
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
 exit $fail

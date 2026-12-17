@@ -2,8 +2,8 @@
 import AppKit
 let workspace = NSWorkspace.shared
 func check(_ app: NSRunningApplication?) {
-    if app?.bundleIdentifier == "com.apple.Safari" {
-        print("Safari activated")
+    if app?.bundleIdentifier == "com.brave.Browser" {
+        print("Brave activated")
         fflush(stdout)
     }
 }

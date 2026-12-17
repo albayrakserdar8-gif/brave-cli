@@ -2,9 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "safari-cli",
+    name: "brave-cli",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "safari", path: "Sources/safari")
+        .executableTarget(name: "brave", path: "Sources/brave"),
+        .testTarget(name: "BraveTests", dependencies: ["brave"], path: "Tests/Unit")
     ]
 )

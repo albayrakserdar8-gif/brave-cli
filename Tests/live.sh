@@ -1,16 +1,16 @@
 #!/bin/bash
-# Live regression test (make test-live): drives the user's real Safari through the shared daemon and
-# the Safari CLI Bridge extension, against the pages in Tests/ served on a free 127.0.0.1 port.
+# Live regression test (make test-live): drives the user's real Brave through the shared daemon and
+# the Brave CLI Bridge extension, against the pages in Tests/ served on a free 127.0.0.1 port.
 # It opens background tabs and closes exactly those on exit; it never touches other tabs.
 # Exit 77 (skip) when the extension is not connected. LIVE_INTRUSIVE=1 adds shot and --os input,
-# which bring Safari forward. LIVE_AX=1 adds inactive-window Accessibility tests
-# (start without an open Safari window, from the same Space). Run from the project root: Tests/live.sh [BIN]
-BIN="$(cd "$(dirname "${1:-.build/release/safari}")" && pwd)/$(basename "${1:-.build/release/safari}")"
+# which bring Brave forward. LIVE_AX=1 adds inactive-window Accessibility tests
+# (start without an open Brave window, from the same Space). Run from the project root: Tests/live.sh [BIN]
+BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # The real daemon and config: a separate daemon would fight it for the extension connection.
-unset SAFARI_CLI_HOME SAFARI_TAB
+unset BRAVE_CLI_HOME BRAVE_TAB
 base=${TMPDIR:-/tmp}
-tmp=$(mktemp -d "${base%/}/safari-live.XXXXXX")
+tmp=$(mktemp -d "${base%/}/brave-live.XXXXXX")
 fail=0 nok=0 nfail=0 nskip=0
 TABS=() SERVER="" MONITOR="" RATE_RESET="" COOKIE="" T=""
 
@@ -22,7 +22,10 @@ cleanup() {
   [ -n "$RATE_RESET" ] && "$BIN" rate 127.0.0.1 off >/dev/null 2>&1
   "$BIN" rate 127.0.0.1 reset >/dev/null 2>&1   # a hold left by the block page checks
   [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null && wait "$SERVER" 2>/dev/null
-  rm -f "$HOME/Downloads/safari-live-dl".*   # files the download checks saved (their own names)
+  for ext in bin txt; do
+    local file="$HOME/Downloads/brave-live-dl.$ext"
+    if [ -f "$tmp/expect-$ext" ] && cmp -s "$DIR/brave-live-dl.$ext" "$file"; then rm "$file"; fi
+  done
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -30,7 +33,7 @@ trap 'exit 130' INT TERM HUP
 
 st=$("$BIN" status 2>&1)
 if [[ $st != *"extension connected"* ]]; then
-  echo "skip live test: the Safari CLI Bridge extension is not connected (safari status: ${st//$'\n'/ })"
+  echo "skip live test: the Brave CLI Bridge extension is not connected (brave status: ${st//$'\n'/ })"
   exit 77
 fi
 
@@ -53,8 +56,8 @@ bad()  {
   local l; for l in "$@"; do printf '%s\n' "$l" | head -40 | sed 's/^/       /'; done
   fail=1; nfail=$((nfail + 1))
 }
-# s ARGS…: run safari; OUT = stdout, ERR = stderr, RC = exit status.
-s() { OUT=$("$BIN" "$@" 2>"$tmp/err"); RC=$?; ERR=$(<"$tmp/err"); LAST="safari $*"; }
+# s ARGS…: run brave; OUT = stdout, ERR = stderr, RC = exit status.
+s() { OUT=$("$BIN" "$@" 2>"$tmp/err"); RC=$?; ERR=$(<"$tmp/err"); LAST="brave $*"; }
 j() { s "$T" js "$@"; }
 got() { printf '%s\nexit %s\nstdout: %s' "$LAST" "$RC" "$OUT"; [ -n "$ERR" ] && printf '\nstderr: %s' "$ERR"; }
 # is NAME WANT: exit 0 and stdout exactly WANT.
@@ -112,7 +115,7 @@ if [[ $OUT == *"not paced"* || $OUT == *"temporary"* ]]; then RATE_RESET=1; "$BI
 
 # --- tabs: open, list, close, gone
 # With no normal window the first tab is necessarily visible. Give the background
-# tab check a window even when Safari started without one.
+# tab check a window even when Brave started without one.
 s open "$URL/background.html?initial" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then TABS+=("$OUT")
 else bad "open the initial fixture tab" "$(got)"; exit 1; fi
@@ -120,7 +123,7 @@ s open "$URL/fixture.html" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then T=$OUT; TABS+=("$T"); ok "open --id-only prints the new tab's id"
 else bad "open --id-only prints the new tab's id" "$(got)"; exit 1; fi
 s tabs
-like "tabs lists it as an agent tab, not the visible one" "^$T \(agent\) safari-cli fixture \| $(rx "$URL/fixture.html")$"
+like "tabs lists it as an agent tab, not the visible one" "^$T \(agent\) brave-cli fixture \| $(rx "$URL/fixture.html")$"
 s open "$URL/list.html?p=1" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   B=$OUT; TABS+=("$B")
@@ -153,7 +156,7 @@ if [ "${LIVE_AX:-}" = 1 ]; then
   s "$AX" click --background --ax --sel '#press'
   if [[ $RC == 1 && ( $ERR == *"another desktop (Space)"* || $ERR == *"no windows Accessibility can reach"* ) ]]; then
     ok "AX refuses input when no window is available on this desktop"
-    skip "AX click and fill need Safari on this desktop"
+    skip "AX click and fill need Brave on this desktop"
   else
     has "AXPress produces a trusted click" 'pressed true' '(Accessibility)'
     s "$AX" click --background --ax --sel '.noid'
@@ -172,12 +175,12 @@ if [ "${LIVE_AX:-}" = 1 ]; then
     errs "AX window focus suppressed" 1 '--background blocked'
   fi
   s "$AX" shot --background -o "$tmp/background.jpg"
-  has "extension screenshot without raising Safari" "$tmp/background.jpg"
+  has "extension screenshot without raising Brave" "$tmp/background.jpg"
   s "$AX" shot --full --background -o "$tmp/background-full.jpg"
-  has "full screenshot without raising Safari" "$tmp/background-full.jpg"
+  has "full screenshot without raising Brave" "$tmp/background-full.jpg"
 fi
 
-# --background never selects the fixture or asks Safari to open a popup.
+# --background never selects the fixture or asks Brave to open a popup.
 s open "$URL/background.html" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   BG=$OUT; TABS+=("$BG")
@@ -206,13 +209,13 @@ else bad "open background fixture" "$(got)"; fi
 
 if [ -n "$MONITOR" ]; then
   sleep 0.2
-  holds "no Safari activation during background input or capture" bash -c 'kill -0 "$1" && [ "$(cat "$2")" = watching ]' _ "$MONITOR" "$tmp/focus"
+  holds "no Brave activation during background input or capture" bash -c 'kill -0 "$1" && [ "$(cat "$2")" = watching ]' _ "$MONITOR" "$tmp/focus"
   kill "$MONITOR" 2>/dev/null; wait "$MONITOR" 2>/dev/null; MONITOR=""
 fi
 
 # --- reading the fixture
 s "$T" read
-like "read: page line and controls" "^safari-cli fixture \| $(rx "$URL/fixture.html")" '^e[0-9]+ textbox "Name"$' \
+like "read: page line and controls" "^brave-cli fixture \| $(rx "$URL/fixture.html")" '^e[0-9]+ textbox "Name"$' \
   '^e[0-9]+ combobox "Size' '^e[0-9]+ checkbox "Newsletter"$' '^e[0-9]+ radio "Red"$' '^e[0-9]+ button "Send"$' '^e[0-9]+ link "details link"$'
 like "read: frame block with frame refs" "^--- frame f[0-9]+ $(rx "$URL/frame.html")$" \
   '^f[0-9]+e[0-9]+ textbox "Frame field"$' '^f[0-9]+e[0-9]+ button "Frame confirm"$'
@@ -225,9 +228,9 @@ has "text: page and frame as markdown" "# Fixture" "  1. Conference" "| Pear \| 
   "### Inside the frame" "Frame paragraph text."
 # A script runner that merges stdout and stderr: the data first, then the note marked "note: ".
 M=$("$BIN" "$T" text --max 50 2>&1)
-holds "merged streams: data first, the note last as note: …" bash -c '[[ $(head -1 <<<"$1") == "safari-cli fixture | "* && $(tail -1 <<<"$1") == "note: … "*" more chars; --offset "* ]] || { echo "$1" >&2; false; }' _ "$M"
+holds "merged streams: data first, the note last as note: …" bash -c '[[ $(head -1 <<<"$1") == "brave-cli fixture | "* && $(tail -1 <<<"$1") == "note: … "*" more chars; --offset "* ]] || { echo "$1" >&2; false; }' _ "$M"
 s "$T" text --max 50
-holds "separate streams: the note alone on stderr, unmarked" bash -c '[[ $1 == "… "*" more chars"* && $2 == "safari-cli fixture | "* ]]' _ "$ERR" "$OUT"
+holds "separate streams: the note alone on stderr, unmarked" bash -c '[[ $1 == "… "*" more chars"* && $2 == "brave-cli fixture | "* ]]' _ "$ERR" "$OUT"
 s "$T" links
 like "links: names and URLs" '^e[0-9]+ "About" https://example\.com/about$' '^e[0-9]+ "details link" /fixture\.html#details$' \
   '^e[0-9]+ "Elsewhere" https://example\.org/$'
@@ -294,6 +297,17 @@ s "$T" fill "$NAME" Yan
 s "$T" key Enter "$NAME"
 is "key Enter submits: · new text" 'key Enter · new text: "submitted Yan"'
 
+j 'let box=document.createElement("div");box.innerHTML="<input id=ml maxlength=3><input id=ro readonly><button id=dc>Double</button>";document.body.prepend(box);box.lastChild.ondblclick=function(){this.textContent=confirm("Sure?")};return true'
+s "$T" type --sel '#ml' abcdef
+j 'return document.querySelector("#ml").value'
+is "type respects maxlength" abc
+s "$T" type --sel '#ro' abc
+errs "type refuses readonly" 1 'readonly'
+s "$T" dblclick --sel '#dc' --answer accept
+j 'return document.querySelector("#dc").textContent'
+is "dblclick honors --answer" true
+j 'document.querySelector("#ml").parentNode.remove();return true'
+
 # --- frames (before any --answer on the top page)
 FF=$(ref textbox 'Frame field'); FC=$(ref button 'Frame confirm')
 s "$T" fill "$FF" 'framed → e5'
@@ -321,7 +335,7 @@ has "frame confirm after a top-page --answer is still dismissed" '⚠ dialog (fr
 # mainv2 NAME: true when the extension's main.js has the v2 dialog and console fixes, else a skip line.
 j 'window.__smcpM && __smcpM.v || 0'
 MAINV2=""; [ "$OUT" = 2 ] && MAINV2=1
-mainv2() { [ -n "$MAINV2" ] && return 0; skip "$1 (extension main.js predates v2: run Extension/build.sh)"; return 1; }
+mainv2() { [ -n "$MAINV2" ] && return 0; skip "$1 (extension main.js predates v2: run make install)"; return 1; }
 if mainv2 "a prompt answer does not reach a cross-origin frame"; then
   j "window.__got=[];addEventListener('message',function(e){if(e.data&&e.data.msgLog)__got.push(e.data.msgLog)});var f=document.createElement('iframe');f.id='msgf';f.src='$LURL/msg.html';document.body.appendChild(f);await new Promise(function(r){f.onload=r});return 1"
   s "$T" click "$(ref button Prompt)" --answer 'secret-answer'
@@ -457,7 +471,7 @@ like "storage session: set and list" '^live_s = sv$'
 s "$T" storage session --delete live_s
 s "$T" storage session live_s
 errs "storage session: delete" 1 'no sessionStorage key "live_s"'
-CK=safari_cli_live
+CK=brave_cli_live
 s "$T" cookies "$CK" abc
 has "cookies: set" "set $CK = abc"
 COOKIE=$CK
@@ -478,7 +492,7 @@ has "state save" "1 local" "→ $tmp/state.json"
 holds "state save: the file is private (0600)" test "$(stat -f %Lp "$tmp/state.json" 2>/dev/null)" = 600
 s "$T" storage --delete live_st
 s "$T" state load "$tmp/state.json"
-has "state load reloads the page" "reloaded: safari-cli fixture | $URL/fixture.html"
+has "state load reloads the page" "reloaded: brave-cli fixture | $URL/fixture.html"
 s "$T" storage local live_st
 is "state load: localStorage is back" 'saved v'
 s "$T" storage --delete live_st
@@ -617,7 +631,7 @@ is "route: mock" 'routed */api/data.json → 200 application/json (15 B body)'
 LEASES=1
 if [[ $ERR == *"from before route leases"* ]]; then
   LEASES=""
-  echo "     (this Safari runs an extension main.js from before route leases: lease checks are skipped; rebuild it with Extension/build.sh)"
+  echo "     (this Brave runs an extension main.js from before route leases: lease checks are skipped; update it with make install)"
 fi
 # lease NAME: true when the extension's main.js has route leases, else a skip line.
 lease() { [ -n "$LEASES" ] && return 0; skip "$1 (extension main.js predates route leases)"; return 1; }
@@ -694,8 +708,9 @@ fi
 s open "$URL/fixture.html" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   P=$OUT; TABS+=("$P")
+  sleep 1.3  # the page logs from a 100 ms timer, which a tab that is not showing runs up to 1 s late
   s "$P" logs
-  has "console capture starts as an agent tab's page commits, before safari touches it" 'log logged 100 ms after load'
+  has "console capture starts as an agent tab's page commits, before brave touches it" 'log logged 100 ms after load'
   s "$P" close; [ "$RC" = 0 ] && forget "$P"
 else bad "open a tab for the early console check" "$(got)"; fi
 s "$T" go "$URL/fixture.html" --delay 0
@@ -715,7 +730,7 @@ if [ -n "$POP" ]; then
   s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
 fi
 s "$T" click "$(ref button 'Window open')"
-has "a window.open Safari blocks is reported" '· popup blocked: '"$URL/frame.html#win"
+has "a window.open Brave blocks is reported" '· popup blocked: '"$URL/frame.html#win"
 s "$T" click "$(ref button 'Window open')" --popups
 like "click --popups opens a blocked window.open as an agent tab" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#win").*\(no window\.opener\)"
 POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
@@ -725,10 +740,28 @@ if [ -n "$POP" ]; then
   like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
   s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
 fi
-s "$T" click "$(ref link 'Download attr')"
-like "a download link: the result names the saved file" "· downloaded: .*/safari-live-dl[^ ]*\.txt"
-s "$T" click "$(ref link 'Download bin')"
-like "a load Safari saves (octet-stream): downloaded, without waiting for a page" "^clicked e[0-9]+ link \"Download bin\" · downloaded: .*/safari-live-dl[^ ]*\.bin"
+for ext in bin txt; do
+  [ -e "$HOME/Downloads/brave-live-dl.$ext" ] || touch "$tmp/expect-$ext"
+done
+# With "Ask where to save each file" on (Brave's default) a download opens a save panel in front
+# of the user, so the clicks are left out. The setting is read from the profile, not tried.
+ASKS=$(python3 - <<'PY'
+import json, os
+try:
+    p = json.load(open(os.path.expanduser("~/Library/Application Support/BraveSoftware/Brave-Browser/Default/Preferences")))
+    print("no" if p.get("download", {}).get("prompt_for_download") is False else "yes")
+except Exception:
+    print("yes")
+PY
+)
+if [ "$ASKS" = yes ]; then
+  skip "downloads (Brave asks where to save each file: turn that off in brave://settings/downloads to run them)"
+else
+  s "$T" click "$(ref link 'Download attr')"
+  like "a download link: the result names the saved file" "· downloaded: .*/brave-live-dl[^ ]*\.txt"
+  s "$T" click "$(ref link 'Download bin')"
+  like "a load Brave saves (octet-stream): downloaded, without waiting for a page" "^clicked e[0-9]+ link \"Download bin\" · downloaded: .*/brave-live-dl[^ ]*\.bin"
+fi
 s "$T" click "$(ref button 'Fetch with headers')"
 s "$T" logs --net -p data.json
 N=$(grep -oE '^n[0-9]+ GET 200 [^ ]*data\.json' <<<"$OUT" | tail -1 | cut -d' ' -f1)
@@ -741,8 +774,8 @@ holds "…and not stored" bash -c '[[ $1 != *s3cret* ]]' _ "$OUT"
 s open "$URL/frame.html#resize" --id-only --delay 0
 RZ=$OUT; TABS+=("$RZ")
 j 'return innerWidth'; W0=$OUT
-s "$RZ" resize 390 844
-like "resize moves a tab that shares a window, then sizes it" "^moved $RZ to a window of its own · $RZ viewport 390x844"
+s "$RZ" resize 600 600
+like "resize moves a tab that shares a window, then sizes it" "^moved $RZ to a window of its own · $RZ viewport 600x600"
 j 'return innerWidth'
 is "…the other tab keeps its width" "$W0"
 s "$RZ" close; [ "$RC" = 0 ] && forget "$RZ"
@@ -753,11 +786,23 @@ s "$T" network slow 600
 has "network slow says so" "slow: the page's fetch/XHR wait 600 ms"
 j 'var t=performance.now();await fetch("api/data.json");var x=new XMLHttpRequest();x.open("GET","api/data.json");await new Promise(function(r){x.onloadend=r;x.send()});return Math.round(performance.now()-t)>=1150'
 is "…fetch and XHR both wait" 'true'
+j 'return !!window.__smcpM.abortableXHR'
+if [ "$OUT" = true ]; then
+  j 'var x=new XMLHttpRequest(),loaded=false;x.open("GET","api/data.json?abort");x.onload=()=>loaded=true;x.send();x.abort();await new Promise(r=>setTimeout(r,800));return loaded'
+  is "aborted slow XHR never loads" false
+  holds "no HTTP request after abort" bash -c '! grep -q "GET /api/data.json?abort" "$1"' _ "$tmp/http.log"
+else
+  skip "XHR abort requires the rebuilt extension"
+fi
 s "$T" network offline
 j 'var k=await fetch("api/data.json").then(function(){return "ok"},function(e){return e.name});return k+" "+navigator.onLine'
 is "network offline: fetch fails, navigator.onLine false" 'TypeError false'
 s "$T" route --list
 has "route --list shows both" '* → slowed 600 ms (network slow)' '* → blocked (network offline)'
+s "$T" route '*' --block
+s "$T" unroute '*'
+s "$T" route --list
+has "unroute wildcard preserves network settings" 'network offline' 'network slow'
 s "$T" network online
 s "$T" network fast
 j 'var t=performance.now(),k=await fetch("api/data.json").then(function(r){return r.status});return k+" "+navigator.onLine+" "+(performance.now()-t<500)'
@@ -777,22 +822,44 @@ is "emulate: kept after a reload" '6340 true true'
 s "$T" emulate off
 j "$MQ"
 is "emulate off: the page's own media again" "$BEFORE"
+s "$T" emulate print
+s "$T" go "$LURL/media.html" --delay 0
+s "$T" emulate off
+s "$T" go "$URL/media.html" --delay 0
+j "$MQ"
+is "emulate off survives a return to an earlier origin" "$BEFORE"
 
-# --- intrusive: these bring Safari forward or switch the visible tab
+# Only stop the recording that this test actually started.
+if [ "${LIVE_VIDEO:-}" = 1 ] || [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
+  s "$T" go "$URL/fixture.html" --delay 0
+  s "$T" show
+  s "$T" video start -o "$tmp/rec.mp4"
+  if [ "$RC" = 0 ]; then
+    has "video start" "recording $T → $tmp/rec.mp4"
+    s "$T" scroll 300; sleep 2
+    s "$T" video stop
+    like "video stop names the file" "^$(rx "$tmp/rec.mp4") .* HEVC\)$"
+    if command -v ffprobe >/dev/null; then
+      OUT=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,codec_tag_string,pix_fmt -of csv=p=0 "$tmp/rec.mp4"); RC=$?
+      is "video: HEVC Main, hvc1, 8-bit" 'hevc,Main,hvc1,yuv420p'
+      if command -v ffmpeg >/dev/null; then
+        holds "video decodes at its own time base" ffmpeg -v error -xerror -i "$tmp/rec.mp4" -fps_mode passthrough -enc_time_base demux -f null -
+      fi
+      holds "video includes idle tail" awk -v t="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp/rec.mp4")" 'BEGIN {exit !(t >= 1.9)}'
+    fi
+  elif [[ "$ERR" == *"recording is still running"* ]]; then
+    skip "video: another recording is active"
+  else
+    bad "video start" "$(got)"
+  fi
+fi
+
+# --- intrusive: these bring Brave forward or switch the visible tab
 if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   s "$T" go "$URL/fixture.html" --delay 0
   s "$T" shot -o "$tmp/shot.jpg"
   has "shot -o FILE" "$tmp/shot.jpg"
   s "$T" show
-  s "$T" video start -o "$tmp/rec.mp4"
-  has "video start" "recording $T → $tmp/rec.mp4"
-  s "$T" scroll 300; sleep 1
-  s "$T" video stop
-  like "video stop names the file" "^$(rx "$tmp/rec.mp4") .* HEVC\)$"
-  if command -v ffprobe >/dev/null; then
-    OUT=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,codec_tag_string,pix_fmt -of csv=p=0 "$tmp/rec.mp4"); RC=$?
-    is "video: HEVC Main, hvc1, 8-bit" 'hevc,Main,hvc1,yuv420p'
-  fi
   holds "shot: the file is a JPEG" test "$(od -An -tx1 -N3 "$tmp/shot.jpg" 2>/dev/null | tr -d ' \n')" = ffd8ff
   NAME=$(ref textbox Name)
   s "$T" fill "$NAME" ''
@@ -816,7 +883,7 @@ if [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
   POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
   [ -n "$POP" ] && TABS+=("$POP")
 else
-  skip "shot, type --os, key --os (set LIVE_INTRUSIVE=1: they bring Safari forward)"
+  skip "shot, type --os, key --os (set LIVE_INTRUSIVE=1: they bring Brave forward)"
 fi
 
 # --- bot checks (last: they slow the site down, undone by RATE_RESET)

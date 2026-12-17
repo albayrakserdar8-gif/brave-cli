@@ -1,8 +1,12 @@
-# make install: build, put `safari` on PATH, link the skill for Claude Code and opencode.
+# make install: build, put `brave` on PATH, link the skill for Claude Code and opencode,
+# register the native host of the Brave CLI Bridge extension.
 PREFIX ?= $(shell [ -d /opt/homebrew/bin ] && echo /opt/homebrew || echo /usr/local)
-BIN := $(CURDIR)/.build/release/safari
-SKILL := $(CURDIR)/Skill/safari-browser
+BIN := $(CURDIR)/.build/release/brave
+SKILL := $(CURDIR)/Skill/brave-browser
 SKILL_DIRS := $(HOME)/.claude/skills $(HOME)/.config/opencode/skills
+# Brave reads native messaging hosts from Chrome's folder, not from one of its own.
+NMH := $(HOME)/Library/Application Support/Google/Chrome/NativeMessagingHosts
+NMH_FILE := $(NMH)/com.brave_cli.bridge.json
 
 .PHONY: build install uninstall test test-live
 
@@ -10,34 +14,37 @@ build:
 	swift build -c release
 
 install: build
-	ln -sf "$(BIN)" "$(PREFIX)/bin/safari"
+	Extension/gen.sh
+	ln -sf "$(BIN)" "$(PREFIX)/bin/brave"
 	@for d in $(SKILL_DIRS); do \
-	  if [ -d "$$(dirname "$$d")" ]; then mkdir -p "$$d" && ln -sfn "$(SKILL)" "$$d/safari-browser" && echo "skill → $$d/safari-browser"; fi; \
+	  if [ -d "$$(dirname "$$d")" ]; then mkdir -p "$$d" && ln -sfn "$(SKILL)" "$$d/brave-browser" && echo "skill → $$d/brave-browser"; fi; \
 	done
-	@echo "Installed $(PREFIX)/bin/safari. In Claude Code, add \"Bash(safari:*)\" to permissions.allow in ~/.claude/settings.json to skip the prompts."
-	@if [ ! -d "$(HOME)/Applications/Safari CLI Bridge.app" ]; then \
-	  echo ""; echo "safari needs the Safari CLI Bridge extension, which is not installed yet:"; \
-	  echo "  1. Xcode > Settings > Accounts: add an Apple ID (a free one works)"; \
-	  echo "  2. open 'Extension/Safari MCP Bridge/Safari MCP Bridge.xcodeproj', pick your team under Signing & Capabilities for both targets"; \
-	  echo "  3. Extension/build.sh --schedule"; \
-	  echo "  4. Safari > Settings > Extensions: enable Safari CLI Bridge and allow it on every website"; \
-	fi
+	@mkdir -p "$(NMH)"
+	@printf '{\n  "name": "com.brave_cli.bridge",\n  "description": "brave-cli: gives the Brave CLI Bridge extension its token",\n  "path": "%s",\n  "type": "stdio",\n  "allowed_origins": ["chrome-extension://kgjaabgfkmkmepajeldfoogcjcofomec/"]\n}\n' "$(BIN)" > "$(NMH_FILE)"
+	@echo "native host → $(NMH_FILE)"
+	@"$(BIN)" --ext reload >/dev/null 2>&1 && echo "extension reloaded" || true
+	@echo "Installed $(PREFIX)/bin/brave. In Claude Code, add \"Bash(brave:*)\" to permissions.allow in ~/.claude/settings.json to skip the prompts."
+	@echo "First time: at brave://extensions turn on Developer mode, Load unpacked: $(CURDIR)/Extension/bridge, then in its Details turn on Allow User Scripts (and Allow in Private for private windows)."
 
 uninstall:
 	-"$(BIN)" stop 2>/dev/null
-	@if [ "$$(readlink "$(PREFIX)/bin/safari")" = "$(BIN)" ]; then rm "$(PREFIX)/bin/safari" && echo "removed $(PREFIX)/bin/safari"; fi
+	@if [ "$$(readlink "$(PREFIX)/bin/brave")" = "$(BIN)" ]; then rm "$(PREFIX)/bin/brave" && echo "removed $(PREFIX)/bin/brave"; fi
 	@for d in $(SKILL_DIRS); do \
-	  if [ "$$(readlink "$$d/safari-browser")" = "$(SKILL)" ]; then rm "$$d/safari-browser" && echo "removed $$d/safari-browser"; fi; \
+	  if [ "$$(readlink "$$d/brave-browser")" = "$(SKILL)" ]; then rm "$$d/brave-browser" && echo "removed $$d/brave-browser"; fi; \
 	done
+	@if [ -f "$(NMH_FILE)" ]; then rm "$(NMH_FILE)" && echo "removed $(NMH_FILE)"; fi
 
 # Local checks (no CI): build, page-script syntax, CLI and daemon smoke test.
 test: build
-	awk '/static let source = #"""/{f=1;next} /^    """#/{f=0} f' Sources/safari/PageAgent.swift > "$${TMPDIR:-/tmp}/safari-agent.js"
-	node --check "$${TMPDIR:-/tmp}/safari-agent.js"
-	awk '/static let mainSource = #"""/{f=1;next} /^    """#/{f=0} f' Sources/safari/PageAgent.swift > "$${TMPDIR:-/tmp}/safari-main.js"
-	node --check "$${TMPDIR:-/tmp}/safari-main.js"
+	awk '/static let source = #"""/{f=1;next} /^    """#/{f=0} f' Sources/brave/PageAgent.swift > "$${TMPDIR:-/tmp}/brave-agent.js"
+	node --check "$${TMPDIR:-/tmp}/brave-agent.js"
+	awk '/static let mainSource = #"""/{f=1;next} /^    """#/{f=0} f' Sources/brave/PageAgent.swift > "$${TMPDIR:-/tmp}/brave-main.js"
+	node --check "$${TMPDIR:-/tmp}/brave-main.js"
+	node --check Extension/bridge/background.js
+	node Tests/extension.cjs
 	Tests/smoke.sh
+	swift test
 
-# Live check against the real Safari (not part of `test`): needs the extension on; opens background tabs and closes them.
+# Live check against the real Brave (not part of `test`): needs the extension on; opens background tabs and closes them.
 test-live: build
 	Tests/live.sh

@@ -1,0 +1,45 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Browser Test Bench</title>
+<style>body{font-family:sans-serif;margin:20px}section{border:1px solid #ccc;padding:8px;margin:8px 0}
+#menu .sub{display:none}#menu:hover .sub{display:block}#drop{width:200px;height:60px;border:2px dashed #888}
+#drag{width:80px;height:30px;background:#9cf}</style></head><body>
+<h1>Browser Test Bench</h1>
+<div id="env"></div>
+<section><h2>Form</h2>
+<input id="name" aria-label="Name" placeholder="name">
+<textarea id="bio" aria-label="Bio"></textarea>
+<select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
+<label><input type="checkbox" id="agree"> Agree</label>
+<input type="date" id="date" aria-label="Date">
+<div id="rich" contenteditable="true" aria-label="Rich editor" style="border:1px solid #999;min-height:20px"></div>
+<button id="submit" onclick="log('submit name='+name.value+' bio='+bio.value+' size='+size.value+' agree='+agree.checked+' date='+date.value+' rich='+rich.innerText)">Submit</button>
+</section>
+<section><h2>Trusted events</h2><input id="keys" aria-label="Key input" placeholder="type here">
+<button id="trust" onclick="log('click isTrusted='+event.isTrusted)">Trust click</button></section>
+<section><h2>Dialogs</h2>
+<button id="alertb" onclick="alert('hello alert');log('alert done')">Alert</button>
+<button id="confirmb" onclick="log('confirm='+confirm('sure?'))">Confirm</button>
+<button id="promptb" onclick="log('prompt='+prompt('your name?'))">Prompt</button></section>
+<section><h2>Shadow DOM</h2><div id="host"></div><div id="chost"></div></section>
+<section><h2>Iframes</h2><iframe id="sameframe" src="frame.html" height="60"></iframe>
+<iframe id="xframe" src="http://127.0.0.1:8766/frame.html" height="60"></iframe></section>
+<section><h2>Hover</h2><div id="menu">Hover me<div class="sub"><button onclick="log('submenu clicked')">Hidden item</button></div></div></section>
+<section><h2>Drag</h2><div id="drag" draggable="true">drag</div><div id="drop">drop here</div></section>
+<section><h2>Upload</h2><input type="file" id="file" aria-label="File" onchange="log('file='+this.files[0].name+' size='+this.files[0].size)"></section>
+<section><h2>Network & console</h2><button id="fetchb" onclick="fetch('api.json').then(r=>r.json()).then(j=>log('api='+j.msg));console.log('fetch clicked');console.error('fake error')">Fetch</button></section>
+<section><h2>Popup</h2><a href="frame.html" target="_blank" id="blank">Open new tab</a> <button onclick="window.open('frame.html')">window.open</button></section>
+<section><h2>Delayed</h2><div id="later"></div><a href="dl.txt" download>Download file</a></section>
+<section><h2>Canvas</h2><canvas id="cv" width="200" height="50"></canvas></section>
+<section><h2>Log</h2><pre id="log"></pre></section>
+<div style="height:2000px"></div><p id="bottom">BOTTOM MARKER</p>
+<script>
+function log(m){document.getElementById('log').textContent+=m+'\n'}
+env.textContent='webdriver='+navigator.webdriver+' ua='+navigator.userAgent+' vp='+innerWidth+'x'+innerHeight;
+keys.addEventListener('keydown',e=>log('keydown '+e.key+' trusted='+e.isTrusted));
+host.attachShadow({mode:'open'}).innerHTML='<button onclick="document.getElementById(\'log\').textContent+=\'shadow open clicked\\n\'">Open shadow btn</button>';
+chost.attachShadow({mode:'closed'}).innerHTML='<button onclick="document.getElementById(\'log\').textContent+=\'shadow closed clicked\\n\'">Closed shadow btn</button>';
+drag.addEventListener('dragstart',e=>e.dataTransfer.setData('text','x'));
+drop.addEventListener('dragover',e=>e.preventDefault());
+drop.addEventListener('drop',e=>{e.preventDefault();log('dropped trusted='+e.isTrusted)});
+setTimeout(()=>later.textContent='LATE CONTENT READY',2500);
+const c=cv.getContext('2d');c.font='20px sans-serif';c.fillText('CANVAS-TEXT-42',5,30);
+</script></body></html>

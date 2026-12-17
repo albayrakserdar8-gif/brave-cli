@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Brave CLI Bridge",
+  "version": "1.0",
+  "description": "Lets the local brave command (brave-cli) read and drive Brave tabs for coding agents.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuHXES1Yvlwt/cv3REm6AYeY+GeZ9uRIQgDKdOZCBna9bT8doExdZbQmyrF+3fV1XSmcWfDSmMOQ9gRjNTcACFPXFObxh43ozBOUFQAGjS14snWN0/qcv4CSDhiDx0j75xrfvDWrfTbavRvmqnjWDZB2JwjCwAn71W88TllScwtmUrHXbsX2M3PV6uChzkN67I4NMRC5DEnqU7NMli/CcKCRFRxJ9JE4f9jNVoeqvIhJtYfQ1EnI41ielQEoUIeNjd+IxKmpkJliMR/8APRo4j54UFVK0C0jJcQnHSiStuRUepcSuf1q19w4pdfPBq/7Dh8HUqc998NDeEuQHyhSiXwIDAQAB",
+  "minimum_chrome_version": "135",
+  "incognito": "spanning",
+  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "tabs", "scripting", "userScripts", "webNavigation", "webRequest", "nativeMessaging",
+    "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "cookies", "downloads", "alarms"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["relay.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["main.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    }
+  ],
+  "icons": {
+    "48": "images/icon-48.png",
+    "96": "images/icon-96.png",
+    "128": "images/icon-128.png",
+    "256": "images/icon-256.png",
+    "512": "images/icon-512.png"
+  }
+}

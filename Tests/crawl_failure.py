@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as home, socket.socket(socket.AF_UN
     server.settimeout(5)
     dest = Path(home) / "rows.json"
     dest.write_text("old data")
-    env = dict(os.environ, SAFARI_CLI_HOME=home)
+    env = dict(os.environ, BRAVE_CLI_HOME=home)
     with subprocess.Popen([sys.argv[1], "t20", "crawl", "--json", "-o", str(dest)],
                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
