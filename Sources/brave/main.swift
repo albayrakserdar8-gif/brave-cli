@@ -61,6 +61,7 @@ do {
         Out.data(args["text"] as? String ?? CLI.help)
         Out.end(0)
     }
+    if tool == "relaunch" { Out.end(Cdp.relaunch()) }
     if tool == "downloads" { Out.end(Downloads.run(args)) }
     if tool == "pdf" { Out.end(Pdf.run(args, out: out)) }
     if tool == "state" { Out.end(State.run(args)) }

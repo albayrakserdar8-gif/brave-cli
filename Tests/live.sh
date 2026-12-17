@@ -3,8 +3,7 @@
 # the Brave CLI Bridge extension, against the pages in Tests/ served on a free 127.0.0.1 port.
 # It opens background tabs and closes exactly those on exit; it never touches other tabs.
 # Exit 77 (skip) when the extension is not connected. LIVE_INTRUSIVE=1 adds shot and --os input,
-# which bring Brave forward. LIVE_AX=1 adds inactive-window Accessibility tests
-# (start without an open Brave window, from the same Space). Run from the project root: Tests/live.sh [BIN]
+# which bring Brave forward. LIVE_FOCUS=1 watches that background input never activates Brave. Run from the project root: Tests/live.sh [BIN]
 BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # The real daemon and config: a separate daemon would fight it for the extension connection.
@@ -146,39 +145,14 @@ else
   bad "open a second tab" "$(got)"
 fi
 
-# Optional AX tests need Accessibility and an inactive window on the same desktop.
-# The initial fixture must already be selected. Never select it for this test.
-if [ "${LIVE_AX:-}" = 1 ]; then
-  AX=${TABS[0]}
+# Optional: watch that nothing below brings Brave forward (LIVE_FOCUS=1; start with Brave not in front).
+if [ "${LIVE_FOCUS:-}" = 1 ]; then
   swiftc "$DIR/foreground.swift" -o "$tmp/foreground" || exit 1
   "$tmp/foreground" >"$tmp/focus" & MONITOR=$!
   for _ in $(seq 50); do grep -q watching "$tmp/focus" && break; sleep 0.1; done
-  s "$AX" click --background --ax --sel '#press'
-  if [[ $RC == 1 && ( $ERR == *"another desktop (Space)"* || $ERR == *"no windows Accessibility can reach"* ) ]]; then
-    ok "AX refuses input when no window is available on this desktop"
-    skip "AX click and fill need Brave on this desktop"
-  else
-    has "AXPress produces a trusted click" 'pressed true' '(Accessibility)'
-    s "$AX" click --background --ax --sel '.noid'
-    has "AXPress on a button without an id (temporary id)" 'noid true' '(Accessibility)'
-    s "$AX" js 'return document.querySelectorAll("[id^=__smcp_ax]").length'
-    is "…the temporary id is gone" '0'
-    s "$AX" click --background --ax --sel '#check'
-    has "AXPress on checkbox" '(Accessibility)'
-    s "$AX" fill --background --ax --sel '#field' 'merhaba dünya'
-    has "AXValue on text input" '(Accessibility)'
-    s "$AX" js 'return [document.querySelector("#check").checked,document.querySelector("#field").value]'
-    is "AX readback of checkbox and field" '[true,"merhaba dünya"]'
-    s "$AX" click --background --ax --sel '#popup'
-    errs "AX popup suppressed" 1 '--background blocked'
-    s "$AX" click --background --ax --sel '#focus'
-    errs "AX window focus suppressed" 1 '--background blocked'
-  fi
-  s "$AX" shot --background -o "$tmp/background.jpg"
-  has "extension screenshot without raising Brave" "$tmp/background.jpg"
-  s "$AX" shot --full --background -o "$tmp/background-full.jpg"
-  has "full screenshot without raising Brave" "$tmp/background-full.jpg"
 fi
+# Trusted input (the debugger) is used when Brave runs with --silent-debugger-extension-api.
+TRUSTED=""; [[ $st == *"input: trusted"* ]] && TRUSTED=1
 
 # --background never selects the fixture or asks Brave to open a popup.
 s open "$URL/background.html" --id-only --delay 0
@@ -188,20 +162,55 @@ if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   has "background fill" 'filled'
   s "$BG" type def --submit --background
   has "background type and submit" 'submitted abcdef'
+  s "$BG" click --sel '#press' --background --synthetic
+  has "--synthetic click is an in-page event" 'pressed false'
   s "$BG" click --sel '#press' --background
-  has "background click uses DOM input" 'pressed false'
+  if [ -n "$TRUSTED" ]; then has "background click is trusted input" 'pressed true'
+  else has "background click is an in-page event without trusted input" 'pressed false'; fi
   s "$BG" check --sel '#check' --background
   has "background checkbox" 'checked'
   for target in blank popup focus newform; do
     s "$BG" click --sel "#$target" --background
-    errs "background blocks $target" 1 '--background blocked'
+    errs "background blocks $target" 1 '--background refused'
   done
   s "$BG" js 'return originals.every((v,i)=>v===[window.open,window.focus,window.print][i])'
   is "page functions restored after background action" true
   s "$BG" shot --background -o "$tmp/hidden.jpg"
-  errs "background screenshot refuses tab switch" 1 'unselected tab'
-  s "$BG" click --background --ax --sel '#press'
-  errs "background AX never selects a hidden tab" 1 '--ax'
+  if [ -n "$TRUSTED" ]; then
+    has "shot --background of a tab that is not showing (the debugger)" "$tmp/hidden.jpg"
+    holds "…the file is a JPEG" test "$(od -An -tx1 -N3 "$tmp/hidden.jpg" 2>/dev/null | tr -d ' \n')" = ffd8ff
+    s "$BG" shot --sel '#press' --background -o "$tmp/hidden-el.jpg"
+    has "…of one element" "$tmp/hidden-el.jpg"
+    holds "…smaller than the page" bash -c '[ "$(stat -f %z "$1")" -lt "$(stat -f %z "$2")" ]' _ "$tmp/hidden-el.jpg" "$tmp/hidden.jpg"
+    s "$BG" shot --full --background -o "$tmp/hidden-full.jpg"
+    has "…and --full" "$tmp/hidden-full.jpg"
+  else
+    errs "background screenshot refuses tab switch" 1 'not showing'
+  fi
+  if [ -n "$TRUSTED" ]; then
+    s "$BG" click --sel '.noid' --cdp
+    has "--cdp click in a tab that is not showing" 'noid true'
+    s "$BG" fill --sel '#field' 'merhaba dünya' --cdp
+    has "--cdp fill replaces the value" 'filled' 'merhaba dünya'
+    s "$BG" type ' şğ' --cdp
+    has "--cdp type appends to the focused field, any letters" 'merhaba dünya şğ'
+    s "$BG" key cmd+a --cdp; s "$BG" key Backspace --cdp
+    has "--cdp key: select all, delete" '=""'
+    s "$BG" hover --sel '#press' --cdp
+    has "--cdp hover" 'hovered'
+    s "$BG" scroll 50 --cdp
+    has "--cdp scroll reports the position" 'scroll '
+    s "$BG" click --sel '#popup' --background --cdp
+    errs "--background --cdp still refuses a popup" 1 '--background refused'
+    s "$BG" fill e1=a --cdp
+    errs "--cdp takes one field" 1 'one field at a time'
+  else
+    s "$BG" click --sel '#press' --cdp
+    errs "--cdp without trusted input says how to get it" 1 'brave relaunch'
+    s "$BG" click --sel '#press' --cdp --json
+    json "…as kind setup" 'rc==1 and d["kind"]=="setup"'
+    skip "--cdp input needs Brave started with --silent-debugger-extension-api (brave relaunch)"
+  fi
   s tabs
   like "background leaves fixture unselected and creates no popup" "^$BG \\(agent\\) " "!$(rx "$URL/frame.html#bg")" "!$(rx "$URL/frame.html#win")"
   s "$BG" close; [ "$RC" = 0 ] && forget "$BG"
@@ -708,7 +717,7 @@ fi
 s open "$URL/fixture.html" --id-only --delay 0
 if [ "$RC" = 0 ] && [[ $OUT =~ ^t[0-9]+$ ]]; then
   P=$OUT; TABS+=("$P")
-  sleep 1.3  # the page logs from a 100 ms timer, which a tab that is not showing runs up to 1 s late
+  sleep 0.4  # the page logs from a 100 ms timer
   s "$P" logs
   has "console capture starts as an agent tab's page commits, before brave touches it" 'log logged 100 ms after load'
   s "$P" close; [ "$RC" = 0 ] && forget "$P"
@@ -729,9 +738,22 @@ if [ -n "$POP" ]; then
   like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
   s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
 fi
-s "$T" click "$(ref button 'Window open')"
+if [ -n "$TRUSTED" ]; then
+  # A trusted click's window.open is not blocked: Brave opens the tab, brave adopts it.
+  s "$T" click "$(ref button 'Window open')"
+  like "a trusted click's window.open opens an agent tab" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#win")"
+  POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
+  if [ -n "$POP" ]; then
+    TABS+=("$POP")
+    s tabs
+    like "…listed as an agent tab, the visible tab unchanged" "^$POP \(agent\) " "!^$POP\*"
+    s "$POP" close; [ "$RC" = 0 ] && forget "$POP"
+  fi
+fi
+SYN=${TRUSTED:+--synthetic}
+s "$T" click "$(ref button 'Window open')" $SYN
 has "a window.open Brave blocks is reported" '· popup blocked: '"$URL/frame.html#win"
-s "$T" click "$(ref button 'Window open')" --popups
+s "$T" click "$(ref button 'Window open')" --popups $SYN
 like "click --popups opens a blocked window.open as an agent tab" "→ opened t[0-9]+: .*$(rx "$URL/frame.html#win").*\(no window\.opener\)"
 POP=$(grep -oE '→ opened t[0-9]+' <<<"$OUT" | grep -oE 't[0-9]+$')
 if [ -n "$POP" ]; then
@@ -754,8 +776,18 @@ except Exception:
     print("yes")
 PY
 )
-if [ "$ASKS" = yes ]; then
-  skip "downloads (Brave asks where to save each file: turn that off in brave://settings/downloads to run them)"
+if [ "$ASKS" = yes ] && [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
+  # Brave's save panel comes up; the result must say the download waits for it, and cancelling closes it.
+  s "$T" click "$(ref link 'Download attr')"
+  has "a download that waits for the save panel says so" 'download waiting' 'asking the user where to save'
+  K=$("$BIN" --ext downloads '{"limit":1}' | python3 -c 'import json,sys; l=json.load(sys.stdin).get("ok",[]); print(l[0]["k"] if l and l[0]["state"]=="in_progress" and not l[0]["path"] else "")')
+  if [ -n "$K" ]; then
+    "$BIN" --ext dlcancel "{\"k\":$K}" >/dev/null
+    s downloads
+    like "…and cancelling it closes the panel" 'brave-live-dl' '!^waiting'
+  else bad "the waiting download is in Brave's list" "$("$BIN" --ext downloads '{"limit":1}')"; fi
+elif [ "$ASKS" = yes ]; then
+  skip "downloads (Brave asks where to save each file, which opens a save panel: LIVE_INTRUSIVE=1 checks that, or turn it off in brave://settings/downloads)"
 else
   s "$T" click "$(ref link 'Download attr')"
   like "a download link: the result names the saved file" "· downloaded: .*/brave-live-dl[^ ]*\.txt"
@@ -776,6 +808,8 @@ RZ=$OUT; TABS+=("$RZ")
 j 'return innerWidth'; W0=$OUT
 s "$RZ" resize 600 600
 like "resize moves a tab that shares a window, then sizes it" "^moved $RZ to a window of its own · $RZ viewport 600x600"
+s "$RZ" resize 390 700
+like "resize below Brave's 500 px minimum moves the tab into a popup window" "^moved $RZ to a window of its own · $RZ viewport 390x700"
 j 'return innerWidth'
 is "…the other tab keeps its width" "$W0"
 s "$RZ" close; [ "$RC" = 0 ] && forget "$RZ"

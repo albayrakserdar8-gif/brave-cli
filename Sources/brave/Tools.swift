@@ -113,6 +113,7 @@ final class Tools {
             if info["userScripts"] as? Bool == false { notes += " · it may not run scripts: turn on Allow User Scripts in its Details at brave://extensions" }
             if info["private"] as? Bool == false { notes += " · private windows off (Allow in Private, same page)" }
         }
+        if bridge.connected { notes += " · input: " + (cdpDown() == nil ? "trusted" : Cdp.quiet() ? "in-page (run `make install`)" : "in-page (trusted input needs `brave relaunch`)") }
         return "daemon pid \(getpid()) · \(ext)\(notes) · \(tabs.count) tabs tracked"
     }
 
@@ -514,27 +515,35 @@ final class Tools {
     /// should have opened: Brave blocks that load from a dispatched click, so it is opened here,
     /// in the background, as a cmd-click would. `visible` is the tab that was visible in this
     /// window before the action; a popup Brave brought forward gives way to it again.
-    private func adoptPopups(_ id: Int, after n: Int?, link: String, asked: [String], visible: Int?) -> String {
+    private func adoptPopups(_ id: Int, after n: Int?, link: String, asked: [String], visible: Int?, real: Bool = false, own: Bool = true) -> String {
         guard let n, let t = tabs[id] else { return "" }
         func bare(_ u: String) -> String { u.components(separatedBy: "#")[0] }
         let want = Set((asked + (link.isEmpty ? [] : [link])).map(bare))
         var found: [Int] = []
         var waitedFor = Set<Int>()
+        let shown = visible.flatMap { tabs[$0]?.xid } ?? -2
         let t0 = Date()
         // A new tab may not know its address yet: give it up to 1.5 s.
         while true {
             let list = brave.born(after: n)?.list ?? []
             var pending = false
             found = list.filter { b in
-                if b.opener >= 0 { return b.opener == t.xid }
+                if b.opener == t.xid { return true }
+                // Brave names the window's selected tab as the opener of a tab that a trusted click
+                // in another tab opened (seen: an agent tab's window.open, opener the user's tab).
+                // Then, as with no opener, only the address the page asked for decides.
+                if b.opener >= 0, !(real && b.opener == shown) { return false }
                 guard b.wid == t.pos.wid else { return false }
                 if b.url.isEmpty || b.url == "about:blank" { pending = true; waitedFor.insert(b.xid); return false }
                 return want.contains(bare(b.url))
             }.map(\.xid)
-            if !found.isEmpty || (!pending && (link.isEmpty || Date().timeIntervalSince(t0) > 0.4)) || Date().timeIntervalSince(t0) > 1.5 { break }
+            // A trusted click opens its tab itself, a moment after the page asked for it. So does an
+            // in-page click within a few seconds of trusted input: the page still counts as activated.
+            let coming = real ? !want.isEmpty : !link.isEmpty && Date().timeIntervalSince(t0) <= 0.4
+            if !found.isEmpty || (!pending && !coming) || Date().timeIntervalSince(t0) > 1.5 { break }
             usleep(100_000)
         }
-        if found.isEmpty, !link.isEmpty, waitedFor.isEmpty, let x = popup(t, link) {
+        if found.isEmpty, own, !link.isEmpty, waitedFor.isEmpty, let x = popup(t, link) {
             found = [x]
         }
         let out = adopt(found, source: t)
@@ -861,8 +870,7 @@ final class Tools {
                 // Old agents stay in open documents across daemon upgrades. Check before dispatch.
                 let guardMode = op["background"] as? Bool == true
                     ? "if(!__smcp.background)return JSON.stringify({e:'reload this tab before using --background'})\n" : ""
-                let axGuard = op["token"] == nil ? "" : "if(!__smcp.axTokens)return JSON.stringify({e:'reload this tab before using --ax'});"
-                return guardMode + axGuard + "return __smcp.call(\(jsonString(o)))"
+                return guardMode + "return __smcp.call(\(jsonString(o)))"
             }
             if top, op["list"] == nil, let held = env["rt"] as? String { routeReport(id, held, env["u0"] as? String) }
             return env
@@ -1772,18 +1780,22 @@ final class Tools {
         // other agent tabs) first moves into a window of its own.
         var moved = ""
         guard opened.contains(id) else { throw ToolError("Only tabs opened by brave can be resized.") }
-        if tabs.values.contains(where: { $0.pos.wid == t.pos.wid && $0.id != id }) {
+        // A Brave window cannot be narrower than 500 px, a popup window (no tab strip) can: a
+        // narrower viewport moves the tab into one.
+        let shares = tabs.values.contains(where: { $0.pos.wid == t.pos.wid && $0.id != id }), narrow = w < 500
+        if shares || narrow {
             guard !t.priv else {
-                throw ToolError("t\(id) is a private tab in a shared window; open one with `brave open URL --private --window` and resize that.")
+                throw ToolError(shares ? "t\(id) is a private tab in a shared window; open one with `brave open URL --private --window` and resize that."
+                                : "a private tab cannot be made narrower than 500 px (that needs a window of another kind, and Brave does not move private tabs)")
             }
-            let cur = try live(id)
-            guard try brave.moveToWindow(cur.pos, xid: cur.xid) else {
+            let cur = try live(id), before = cur.pos.wid
+            guard try brave.moveToWindow(cur.pos, xid: cur.xid, popup: narrow) else {
                 throw ToolError("The Brave CLI Bridge extension is out of date and cannot move tabs; update it with `make install`, or use `brave open URL --window`.")
             }
             try sync()
             guard let now = tabs[id] else { throw gone(id) }
             t = now
-            moved = "moved t\(id) to a window of its own · "
+            if now.pos.wid != before { moved = "moved t\(id) to a window of its own · " }
         }
         func size() throws -> [Int] {
             // The outer size comes from the extension: Brave's fingerprinting protection makes a
@@ -1819,7 +1831,7 @@ final class Tools {
             usleep(200_000)
             v = try settled()
         }
-        let note = v[2] == w && v[3] == h ? "" : " (asked \(w)x\(h); the screen or Brave's minimum window size, 500 px wide, limits it)"
+        let note = v[2] == w && v[3] == h ? "" : " (asked \(w)x\(h); the screen or Brave's minimum window size limits it)"
         return moved + "t\(id) viewport \(v[2])x\(v[3])" + note
     }
 
@@ -2066,52 +2078,148 @@ final class Tools {
         return String(out)
     }
 
-    private func backgroundAX(_ id: Int, _ a: [String: Any]) throws -> String {
-        guard a["background"] as? Bool == true, let action = a["action"] as? String,
-              ["click", "fill"].contains(action), a["fields"] == nil, a["submit"] == nil,
-              (a["ref"] as? String)?.hasPrefix("f") != true else {
-            throw ToolError("--ax requires --background and one top-level button, checkbox or text field")
+    /// Why trusted input is not available right now; nil when it is.
+    func cdpDown() -> String? {
+        if !Cdp.quiet() { return "Brave was started without \(Cdp.flag), so trusted input would put a debugging bar in every window. Ask the user to run `brave relaunch` (it restarts Brave)" }
+        if !brave.cdpReady { return "the Brave CLI Bridge extension has no debugger permission yet; update it with `make install`" }
+        return nil
+    }
+
+    /// Whether this action goes through the debugger: one of `Cdp.auto` while trusted input is
+    /// available, or asked for with --cdp (then anything in the way is an error, kind `setup`).
+    private func usesCdp(_ action: String, _ a: [String: Any]) throws -> Bool {
+        let asked = a["cdp"] as? Bool == true
+        if a["os"] as? Bool == true || a["synthetic"] as? Bool == true { return false }
+        guard asked || Cdp.auto.contains(action) else { return false }
+        var why: String?
+        var kind = "error"
+        if !Cdp.auto.contains(action), !Cdp.onRequest.contains(action) { why = "\(action) has no --cdp mode; drop --cdp" }
+        else if a["fields"] != nil { why = "--cdp fills one field at a time: fill R TEXT --cdp" }
+        else if (a["ref"] as? String)?.hasPrefix("f") == true { why = "--cdp does not reach into frames yet; drop --cdp" }
+        else if let down = cdpDown() { why = "--cdp: " + down; kind = "setup" }
+        if let why {
+            if asked { throw ToolError(why, kind: kind) }
+            return false
         }
-        guard Input.trusted(prompt: false) else { throw ToolError("--ax requires Accessibility permission") }
-        try sync()
-        guard let tab = tabs[id], tab.visible, let xid = tab.xid,
-              tabs.values.filter({ $0.visible && $0.url == tab.url }).count == 1 else {
-            throw ToolError("--ax needs one selected tab with this URL; no tabs were switched")
+        return true
+    }
+
+    /// Trusted mouse and keyboard input through the extension's debugger, sent to the tab where it
+    /// is: Brave is not raised, no tab is selected and the pointer stays put. nil: this target is
+    /// one for the in-page action (not asked with --cdp). Delivery is checked by `cdpFinish`.
+    private func cdpAct(_ id: Int, _ action: String, _ a: [String: Any]) throws -> (String, [String: Any])? {
+        let asked = a["cdp"] as? Bool == true
+        var o = pick(a, ["ref", "x", "y", "selector", "action", "text", "submit", "background"])
+        o["op"] = "tin"
+        let env = try agentCall(id, o)
+        let verified = verifiedURL
+        func back(_ why: String) throws -> (String, [String: Any])? {
+            _ = try? agentCall(id, ["op": "tout"])
+            if asked { throw ToolError(why) }
+            return nil
         }
-        let wid = try cg(tab.pos.wid)
-        guard Capture.onScreen(wid) else { throw ToolError("--ax: the tab's window is on another desktop (Space), minimized or hidden. No action sent") }
-        let token = UUID().uuidString
-        var op = pick(a, ["ref", "selector", "action", "background"])
-        op["token"] = token
-        defer { _ = try? agentCall(id, ["op": "axEnd", "token": token, "cancel": true]) }
-        op["op"] = "axInfo"
-        guard let target = try agentCall(id, op)["v"] as? [String: Any],
-              let dom = target["dom"] as? String, let role = target["role"] as? String,
-              let node = target["node"] as? String,
-              action == "fill" ? role == "AXTextField" : ["AXButton", "AXCheckBox"].contains(role) else {
-            throw ToolError("--ax could not identify a supported target")
+        // A page from before this build carries an agent without the op.
+        guard let g = env["v"] as? [String: Any] else { return try back("reload this tab before using --cdp") }
+        let x = g["x"] as? Double, y = g["y"] as? Double
+        let iw = g["iw"] as? Double ?? 0, ih = g["ih"] as? Double ?? 0
+        let d = g["d"] as? String ?? ""
+        let note = g["note"] as? String ?? ""
+        if g["off"] != nil { return try back("--cdp: \(d) is outside the visible page") }
+        if let cover = g["cover"] as? String, ["click", "dblclick", "rclick", "hover", "type", "fill", "drag"].contains(action) {
+            return try back("\(d) is covered by \(cover) at its centre, where a real click would land. Close what covers it, or drop --cdp.")
         }
-        let text = action == "fill" ? a["text"] as? String : nil
-        try BackgroundAX.perform(wid: wid, url: tab.url, dom: dom, role: role, text: text) {
-            try sync(seen: false)
-            guard let now = tabs[id], now.visible, now.xid == xid, now.url == tab.url, now.pos.wid == tab.pos.wid, try cg(now.pos.wid) == wid else {
-                throw ToolError("--ax target tab changed; no action sent")
+        // A real click on a new-tab link makes Brave open the tab in front and come forward itself
+        // (seen: the app activated). The in-page click opens such a link in the background instead.
+        if !asked, let p = g["p"] as? String, !p.isEmpty { return try back("") }
+        let text = a["text"] as? String ?? ""
+        func point() throws -> (Double, Double) {
+            guard let x, let y else {
+                _ = try? agentCall(id, ["op": "tout"])
+                throw ToolError("pass a ref, --sel or --xy (find the element with read -q \"…\")")
             }
-            op["op"] = "axStart"
-            op["role"] = role
-            op["dom"] = dom
-            op["node"] = node
-            guard try agentCall(id, op)["v"] as? Bool == true else {
-                throw ToolError("--ax could not arm the page guards; no action sent")
+            return (x, y)
+        }
+        var cmds: [Cdp.Cmd]
+        var what: String
+        switch action {
+        case "click": let p = try point(); cmds = Cdp.click(p.0, p.1); what = "clicked " + d
+        case "dblclick": let p = try point(); cmds = Cdp.click(p.0, p.1, count: 2); what = "double-clicked " + d
+        case "rclick": let p = try point(); cmds = Cdp.click(p.0, p.1, right: true); what = "right-clicked " + d
+        case "hover": let p = try point(); cmds = Cdp.hover(p.0, p.1); what = "hovered " + d
+        case "type", "fill":
+            // Checkboxes, selects, sliders and pickers are set by the in-page action, which knows them.
+            if x == nil ? g["ed"] == nil : g["tx"] == nil { return try back("--cdp \(action) needs a text field") }
+            cmds = []
+            if let x, let y, action == "fill" || g["fo"] == nil {
+                cmds += Cdp.click(x, y)
+                // The click put the caret where it landed; typing appends.
+                if action == "type" { cmds += try Cdp.key("cmd+ArrowDown") }
             }
+            cmds += action == "fill" ? try Cdp.fill(text) : try Cdp.type(text)
+            if a["submit"] != nil { cmds += try Cdp.key("Enter") }
+            what = (action == "fill" ? "filled " : "typed into ") + d
+        case "key":
+            guard let k = a["key"] as? String else { throw ToolError("key required") }
+            cmds = []
+            if let x, let y, g["fo"] == nil { cmds += Cdp.click(x, y) }
+            cmds += try Cdp.key(k)
+            what = "key " + k
+        case "scroll":
+            cmds = Cdp.wheel(x ?? iw / 2, y ?? ih / 2, dy: a["dy"] as? Double ?? (ih * 0.8).rounded())
+            what = ""
+        case "drag":
+            let p = try point()
+            var q: [String: Any] = ["op": "geom"]
+            if let r = a["to"] { q["ref"] = r } else { q["selector"] = a["to_sel"] }
+            guard let t = try agentCall(id, q)["v"] as? [String: Any], let tx = t["x"] as? Double, let ty = t["y"] as? Double else {
+                return try back("drag needs --to: a ref or a CSS selector to drop on")
+            }
+            cmds = Cdp.drag(p.0, p.1, toX: tx, toY: ty)
+            what = "dragged \(d) to \(t["d"] as? String ?? "the target") (pointer events)"
+        default:
+            return try back("\(action) has no --cdp mode; drop --cdp")
         }
-        var finish: [String: Any] = ["op": "axEnd", "token": token]
-        finish["text"] = text
-        guard let result = try agentCall(id, finish)["v"] as? String else {
-            throw ToolError("--ax could not verify the action; do not repeat automatically")
+        var fail: String?
+        try guardedOp(id) { pos, e in
+            guard let r = try brave.cdp(pos, e, Cdp.held(cmds)) else { return false }
+            fail = r.fail
+            return true
         }
-        focusFrame[id] = 0
-        return result
+        verifiedURL = verified
+        if let fail {
+            _ = try? agentCall(id, ["op": "tout"])
+            verifiedURL = verified
+            throw ToolError("\(action): Brave did not take the input (\(fail)). It may still arrive: check the page before retrying.")
+        }
+        usleep(60_000)
+        var e = env
+        if g["fr"] != nil { e["nocheck"] = true }
+        e["note"] = note
+        if let verb = ["click": "clicked ", "dblclick": "double-clicked ", "rclick": "right-clicked ", "hover": "hovered "][action] { e["verb"] = verb }
+        return (what + note, e)
+    }
+
+    /// After a debugger action that left the page in place: fails unless the page saw trusted
+    /// input, and returns the result as the in-page action words it (the target as it is named
+    /// now, the field's value, what a key did, the scroll position).
+    private func cdpFinish(_ id: Int, _ a: [String: Any], _ result: String, _ env: [String: Any]) throws -> String {
+        let action = a["action"] as? String ?? ""
+        if action == "scroll" { usleep(300_000) }
+        guard let out = (try? agentCall(id, ["op": "tout", "action": action, "key": a["key"] as? String ?? ""]))?["v"] as? [String: Any] else { return result }
+        // A wheel over a page with nothing to scroll may never reach it as an event: the position says what happened.
+        if action != "scroll", env["nocheck"] == nil, out["nw"] == nil, out["hit"] as? Int != 1 {
+            throw ToolError("\(action): the page did not receive the input, so nothing was done. Retry once; if it fails again add --synthetic, or --os if the user allows.")
+        }
+        if out["bl"] != nil { throw ToolError("--background refused a new tab or window, a focus request or a system panel; page handlers may have run. Check the page; to let it open, repeat without --background (a new tab is reported as → opened tN)") }
+        let note = env["note"] as? String ?? ""
+        switch action {
+        case "scroll": return out["s"] as? String ?? "scrolled"
+        case "type", "fill": return (out["f"] as? String).map { (action == "fill" ? "filled " : "typed into ") + $0 + note } ?? result
+        case "key": return "key " + (a["key"] as? String ?? "") + (out["k"] as? String ?? "") + note
+        default:
+            if let verb = env["verb"] as? String, let d = out["d"] as? String { return verb + d + note }
+            return result
+        }
     }
 
     private func act(_ a: [String: Any]) throws -> String {
@@ -2119,7 +2227,6 @@ final class Tools {
         let background = a["background"] as? Bool == true
         if background && a["os"] as? Bool == true { throw ToolError("--background cannot use --os") }
         let id = try resolve(a)
-        if a["ax"] as? Bool == true { return try backgroundAX(id, a) }
         if action == "select", a["os"] as? Bool == true { throw ToolError("select does not take --os") }
         if action == "wait" { return try waitFor(id, a) }
         if action == "dialog" {
@@ -2129,16 +2236,28 @@ final class Tools {
         }
         // Tabs Brave creates from here on may be popups of this action (adoptPopups).
         let mayPop = ["click", "dblclick", "key"].contains(action) || a["submit"] != nil
-        if mayPop && !background { try sync(seen: false) }
-        let bornN = mayPop && !background ? brave.born(after: nil)?.n : nil
-        let dlN = mayPop && !background ? tabs[id].flatMap { brave.downloads($0.pos, xid: $0.xid) } : nil
+        var viaCdp = try usesCdp(action, a)
+        let quiet = background
+        if mayPop && !quiet { try sync(seen: false) }
+        let bornN = mayPop && !quiet ? brave.born(after: nil)?.n : nil
+        let dlN = mayPop && !quiet ? tabs[id].flatMap { brave.downloads($0.pos, xid: $0.xid) } : nil
         dlBase = dlN
         defer { dlBase = nil }
         let visBefore = tabs[id].flatMap { t in tabs.values.first { $0.pos.wid == t.pos.wid && $0.visible }?.id }
         var result: String
         var env: [String: Any]
         var frame = 0
-        if action == "upload" || action == "drop" {
+        var done: (String, [String: Any])?
+        // A window.open from a trusted click brings Brave forward with its new tab; the app in front goes back.
+        let trusted = viaCdp || (mayPop && !quiet && cdpDown() == nil)
+        let front = trusted ? NSWorkspace.shared.frontmostApplication : nil
+        if viaCdp {
+            done = try cdpAct(id, action, a)
+            viaCdp = done != nil
+        }
+        if let done {
+            (result, env) = done
+        } else if action == "upload" || action == "drop" {
             var o = pick(a, ["ref", "selector", "x", "y", "background"])
             o["op"] = "act"
             o["action"] = action
@@ -2174,6 +2293,7 @@ final class Tools {
                 env["r"] = "complete"
             }
         }
+        if viaCdp, action == "scroll" { return try cdpFinish(id, a, result, env) }
         if ["scroll", "dialog"].contains(action) { return result }
         let twice = ["click", "dblclick", "rclick", "drag", "key", "hover"].contains(action) || a["submit"] != nil
         // The address from before the action, so a pushState route change shows up as one.
@@ -2184,6 +2304,7 @@ final class Tools {
             // The new page may be a bot check or a block page; an error names the action that led there.
             do { return result + " → " + (try passCheck(id, page, status)) } catch let e as ToolError { throw ToolError(result + " → " + e.msg, kind: e.kind) }
         }
+        if viaCdp { result = try cdpFinish(id, a, result, env) }
         let noChange = " (no change on the page yet)"
         var unchanged = settled == .unchanged
         if a["os"] as? Bool == true {
@@ -2193,11 +2314,10 @@ final class Tools {
             osLink = ""
             return result + (unchanged && pop.isEmpty ? noChange : "") + pop
         }
-        // Pages often react a moment later (a timer, an animation): give them up to 1.2 s more,
-        // and 2 s in a tab that is not showing, whose timers Brave runs at most once a second.
+        // Pages often react a moment later (a timer, an animation): give them up to 1.2 s more.
         if frame == 0, unchanged {
-            let t0 = Date(), limit = tabs[id]?.visible == true ? 1.2 : 2.0
-            while Date().timeIntervalSince(t0) < limit {
+            let t0 = Date()
+            while Date().timeIntervalSince(t0) < 1.2 {
                 usleep(150_000)
                 if peek(id)?.changed == true { unchanged = false; break }
             }
@@ -2229,9 +2349,10 @@ final class Tools {
             if d["dl"] as? Int == 1 { download = true }
             let opens = d["o"] as? [[String: Any]] ?? []
             let blocked = opens.filter { $0["b"] as? Int == 1 }.compactMap { $0["u"] as? String }
-            let pop = background ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
-                                  asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore)
+            let pop = quiet ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
+                                  asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore, real: trusted, own: !viaCdp)
             if !pop.isEmpty { extra += pop; changed = true }
+            if trusted, !pop.isEmpty, let front, front.bundleIdentifier != "com.brave.Browser" { front.activate() }
             if !blocked.isEmpty, a["popups"] as? Bool == true, !background {
                 let opened = openBlocked(id, blocked)
                 extra += opened.isEmpty ? " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (not opened)" : opened
@@ -2248,6 +2369,8 @@ final class Tools {
         if frame != 0 { _ = try? agentCall(id, ["op": "nop"]) }
         // settle judges the top document right after the action; later or in-frame changes count too.
         if changed { unchanged = false }
+        // A real hover changes what CSS shows, which nothing here observes: no claim either way.
+        if viaCdp, action == "hover" { unchanged = false }
         return result + (unchanged ? noChange : "") + extra
     }
 
@@ -2544,10 +2667,10 @@ final class Tools {
             // The script sent the tab somewhere else: wait, so the next call sees the new page.
             var navigated = r.url != before
             if !navigated, code.range(of: #"location|history\.|\.submit\(|\.click\(|\.open\("#, options: .regularExpression) != nil {
-                // Brave runs the timers of a tab that is not showing at most once a second, so a
-                // script that navigates from a timer gets that long.
+                // In a tab that is not showing, a timer the extension keeps for the page (main.js
+                // `fastTimers`) can be some 100 ms late: a script that navigates from one gets longer.
                 let timed = code.range(of: #"setTimeout|setInterval"#, options: .regularExpression) != nil
-                let end = Date().addingTimeInterval(timed ? 1.3 : 0.12)
+                let end = Date().addingTimeInterval(timed ? 0.5 : 0.12)
                 repeat {
                     usleep(120_000)
                     if let s = peek(id) { navigated = s.tabURL != before || s.url != href || s.ready != "complete" } else { navigated = true }
@@ -2575,8 +2698,10 @@ final class Tools {
         try sync()
         guard let tab = tabs[id] else { throw gone(id) }
         var back: Tab?
+        // A tab that is not showing is captured through the debugger where it is: no tab is selected.
+        if !tab.visible, cdpDown() == nil { return try cdpShot(id, a) }
         if !tab.visible {
-            guard !background else { throw ToolError("--background cannot capture an unselected tab without switching tabs") }
+            guard !background else { throw ToolError("--background cannot capture a tab that is not showing: " + (cdpDown() ?? "") + ". Or drop --background (the tab is shown for a moment).") }
             back = tabs.values.first { $0.pos.wid == tab.pos.wid && $0.visible }
             try guardedOp(id) { try brave.select($0, $1) }
             usleep(350_000)
@@ -2641,6 +2766,51 @@ final class Tools {
         if raised { note += "; Brave was brought forward briefly to capture" }
         if !Capture.plainViewport(window: bounds.size, iw: iw, ih: ih) { note += "; sidebar, zoom or docked panel: the crop may include browser chrome" }
         return [.image(shot.data), .text(note)]
+    }
+
+    /// A screenshot through the debugger: any tab, wherever it is, without selecting it or raising
+    /// Brave. `--full` is one capture beyond the viewport (at most 16000 px tall).
+    private func cdpShot(_ id: Int, _ a: [String: Any]) throws -> [Content] {
+        var o = pick(a, ["ref", "selector"])
+        o["op"] = "geom"
+        let g = try agentCall(id, o)["v"] as? [String: Any] ?? [:]
+        var region = g["r"] as? [Double]
+        if region == nil, let r = a["region"] as? [NSNumber] { region = r.map(\.doubleValue) }
+        let maxWidth = a["max_width"] as? Int ?? 1024
+        func send(_ cmds: [Cdp.Cmd], timeout: Int) throws -> [[String: Any]] {
+            var out: (ok: [[String: Any]], fail: String?) = ([], nil)
+            try guardedOp(id) { pos, e in
+                guard let r = try brave.cdp(pos, e, Cdp.held(cmds), timeout: timeout) else { return false }
+                out = r
+                return true
+            }
+            if let fail = out.fail { throw ToolError("The screenshot failed (\(fail)). Retry, or drop --background.") }
+            return out.ok
+        }
+        // Where the viewport is in the page, and how big the page is (CSS px).
+        let m = try send([["m": "Page.getLayoutMetrics"]], timeout: 6000).last ?? [:]
+        let view = m["cssLayoutViewport"] as? [String: Any] ?? [:], size = m["cssContentSize"] as? [String: Any] ?? [:]
+        func n(_ d: [String: Any], _ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? 0 }
+        let full = a["full"] as? Bool == true
+        var clip: [String: Any] = ["scale": 1]
+        var w = n(view, "clientWidth"), h = n(view, "clientHeight")
+        if full {
+            w = max(w, n(size, "width")); h = min(max(h, n(size, "height")), 16000)
+            clip["x"] = 0; clip["y"] = 0
+        } else if let r = region, r.count == 4 {
+            clip["x"] = n(view, "pageX") + r[0]; clip["y"] = n(view, "pageY") + r[1]
+            w = r[2]; h = r[3]
+        } else {
+            clip["x"] = n(view, "pageX"); clip["y"] = n(view, "pageY")
+        }
+        guard w > 0, h > 0 else { throw ToolError("Could not measure the page.") }
+        clip["width"] = w; clip["height"] = h
+        let shot = try send([["m": "Page.captureScreenshot", "p": ["format": "jpeg", "quality": 85, "clip": clip, "captureBeyondViewport": full]]], timeout: 12000).last ?? [:]
+        guard let b64 = shot["data"] as? String, let jpeg = Data(base64Encoded: b64),
+              let out = Capture.recode(jpeg, viewport: CGSize(width: w, height: h), region: nil, maxWidth: maxWidth) else {
+            throw ToolError("The screenshot failed.")
+        }
+        return [.image(out.data), .text(shotNote(out.width, out.height, k: out.k, region: full ? nil : region))]
     }
 
     /// A capture takes whatever the window shows: if the tab is no longer the one on show, the

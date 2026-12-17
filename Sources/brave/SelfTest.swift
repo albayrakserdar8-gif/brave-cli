@@ -215,6 +215,24 @@ enum SelfTest {
         eq("net merge: the reload hint stays last", Tools.mergeNet(wr, from: 1, page: "(this page was loaded before x)", pattern: nil, limit: 30, isNew: false),
            "document 200 http://a/ 9ms\n(this page was loaded before x)")
 
+        // Cdp: Brave's argument list out of a KERN_PROCARGS2 buffer, and the key builder.
+        var procargs: [UInt8] = [3, 0, 0, 0] + Array("/x/Brave".utf8) + [0, 0, 0]
+        for a in ["Brave", "--a", Cdp.flag] { procargs += Array(a.utf8) + [0] }
+        procargs += Array("ENV=--not-an-arg".utf8) + [0]
+        eq("Cdp.args: argc strings, no environment", Cdp.args(procargs), ["Brave", "--a", Cdp.flag])
+        eq("Cdp.args: a short buffer", Cdp.args([1, 0]), [])
+        func keyP(_ combo: String) -> [String: Any] { ((try? Cdp.key(combo))?.first?["p"] as? [String: Any]) ?? [:] }
+        eq("Cdp.key cmd+a: meta and the editing command", "\(keyP("cmd+a")["modifiers"] ?? 0) \(keyP("cmd+a")["commands"] as? [String] ?? [])", "4 [\"selectAll\"]")
+        eq("Cdp.key cmd+a: no text", keyP("cmd+a")["text"] == nil, true)
+        eq("Cdp.key Enter: types a return", "\(keyP("Enter")["type"] ?? "") \(keyP("Enter")["windowsVirtualKeyCode"] ?? 0)", "keyDown 13")
+        eq("Cdp.key shift+Tab: back tab", keyP("shift+Tab")["commands"] as? [String] ?? [], ["insertBacktab"])
+        eq("Cdp.key A: shift+a", "\(keyP("A")["modifiers"] ?? 0) \(keyP("A")["code"] ?? "") \(keyP("A")["text"] ?? "")", "8 KeyA A")
+        eq("Cdp.key ş: no US key, still typed", "\(keyP("ş")["code"] == nil) \(keyP("ş")["text"] ?? "")", "true ş")
+        eq("Cdp.key: unknown modifier is refused", (try? Cdp.key("hyper+a")) == nil, true)
+        eq("Cdp.type: two events a character, Enter for a line break", (try? Cdp.type("ab\nc"))?.count ?? 0, 8)
+        eq("Cdp.type: long text goes in at once", (try? Cdp.type(String(repeating: "x", count: 501)))?.count ?? 0, 1)
+        eq("Cdp.click double: clickCount 1 then 2", Cdp.click(1, 2, count: 2).compactMap { ($0["p"] as? [String: Any])?["clickCount"] as? Int }, [0, 1, 1, 2, 2])
+        eq("Cdp.held: focus emulation first", Cdp.held([]).first?["m"] as? String ?? "", "Emulation.setFocusEmulationEnabled")
         print("selftest: \(total) checks, \(failed) failed")
         return failed == 0 ? 0 : 1
     }

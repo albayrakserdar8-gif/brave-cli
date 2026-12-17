@@ -14,7 +14,7 @@
 - `· also changed: …`: other fields the action changed (an address lookup).
 - `· failed: n7 POST 400 …`: requests the page made that failed (`logs --id n7` for details).
 - `· downloaded: PATH`: the click started a download (`· download waiting`: Brave asks the user where to save it).
-- Timers in a tab that is not showing run once a second at most: a late change can take 2 s to appear, animations do not run.
+- In a tab that is not showing, animations and CSS transitions do not run and a timer can be 0.1 s late; `show` the tab if a page depends on them.
 - `→ opened t6: …`: a popup opened as your tab; close it when done.
 - `(no change on the page yet)`: nothing reacted. `wait` for what you expect, then `read --diff`.
 
@@ -37,7 +37,7 @@ Do not `wait` right after a click that navigated.
 
 - A bot check that passes is waited out. One that stays (a captcha) exits 1: ask the user to solve it, `show` the tab only if they ask, then `wait --load`.
 - A block page ("you have been blocked") exits 1 at once and holds the site's loads for 15 min. Do not reload, retry or re-submit; tell the user.
-- A blocked popup (`· popup blocked: URL`): repeat the click with `--popups`, or open the link yourself if that is safe (`selectors.md`).
+- A blocked popup (`· popup blocked: URL`): repeat the click with `--popups`. `--background refused a new tab…`: check the page, then repeat without `--background`; the tab comes back as `→ opened tN` (`selectors.md`).
 
 ## Dialogs
 

@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const events = new Proxy({}, {get: () => ({addListener() {}})});
+let sent = [], attached = [], onDetach = null, hang = '';
 let tabs = [{id: 7}], changes = 0, loads = 0, incognito = true, added = [], removed = [];
 const chrome = {
   webRequest: events,
   webNavigation: events,
   alarms: {create() {}, onAlarm: events.onAlarm},
   runtime: {
-    onStartup: events.onStartup, onInstalled: events.onInstalled, onMessage: events.onMessage,
+    onStartup: events.onStartup, onInstalled: events.onInstalled, onMessage: events.onMessage, onConnect: events.onConnect,
     connectNative() { throw new Error('no native host in this test'); }
   },
   declarativeNetRequest: {
@@ -24,6 +25,12 @@ const chrome = {
       loads++;
     }
   },
+  debugger: {
+    onDetach: {addListener(f) { onDetach = f; }},
+    attach: async d => { attached.push(d.tabId); },
+    detach: async d => { attached = attached.filter(x => x !== d.tabId); },
+    sendCommand: (d, method, p) => method === hang ? new Promise(() => {}) : (sent.push([method, p]), Promise.resolve({}))
+  },
   windows: {
     getAll: async () => [{left: 0, top: 30, width: 1920, height: 1050}],
     create: async () => ({id: 2, tabs, incognito}),
@@ -32,7 +39,7 @@ const chrome = {
   }
 };
 const source = fs.readFileSync('Extension/bridge/background.js', 'utf8');
-const {ops, agentTabs} = vm.runInNewContext(source + '\n;({ops,agentTabs})', {chrome, TextEncoder, setInterval() {}, setTimeout});
+const {ops, agentTabs} = vm.runInNewContext(source + '\n;({ops,agentTabs})', {chrome, TextEncoder, setInterval() {}, setTimeout, clearTimeout, performance});
 (async () => {
   const request = {x:7, w:2, width:400, height:600};
   await assert.rejects(ops.resize(request,1));
@@ -52,5 +59,29 @@ const {ops, agentTabs} = vm.runInNewContext(source + '\n;({ops,agentTabs})', {ch
   assert.deepEqual(removed, [41]);
   assert.deepEqual(added.map(r => r.priority), [1, 3, 2, 4]);
   assert.equal(Math.min(...added.map(r => r.id)), 42);
-  console.log('Extension ownership, private window and rule order checks passed');
+  // cdp: only listed methods, the expected tab, one attach, focus emulation ended, detach on cdpoff.
+  tabs = [{id: 7, index: 0, url: 'http://a/'}];
+  const at = {w: 2, i: 1, n: 1, u: '*', x: 7};
+  await assert.rejects(ops.cdp({...at, cmds: [{m: 'Runtime.evaluate', p: {}}]}, 1), /not allowed/);
+  assert.deepEqual(attached, []);
+  assert.equal((await ops.cdp({...at, x: 9, cmds: []}, 1)).stale, 1);
+  const press = {m: 'Input.dispatchMouseEvent', p: {type: 'mousePressed'}};
+  const r = await ops.cdp({...at, cmds: [{m: 'Emulation.setFocusEmulationEnabled', p: {enabled: true}}, press]}, 1);
+  assert.equal(r.ok.length, 2);
+  assert.equal(JSON.stringify(sent.at(-1)), '["Emulation.setFocusEmulationEnabled",{"enabled":false}]');
+  await ops.cdp({...at, cmds: [press]}, 1);
+  assert.deepEqual(attached, [7]);
+  hang = 'Input.insertText';
+  const f = await ops.cdp({...at, t: 30, cmds: [press, {m: 'Input.insertText', p: {text: 'a'}}, press]}, 1);
+  assert.equal(f.ok.length, 1);
+  assert.match(f.fail, /insertText was not answered/);
+  onDetach({tabId: 7}, 'canceled_by_user');
+  attached = [];
+  assert.equal((await ops.cdp({...at, cmds: [press]}, 1)).was, 'canceled_by_user');
+  assert.deepEqual(attached, [7]);
+  await ops.cdpoff({}, 2);
+  assert.deepEqual(attached, [7]);
+  await ops.cdpoff({}, 1);
+  assert.deepEqual(attached, []);
+  console.log('Extension ownership, private window, rule order and cdp checks passed');
 })().catch(e => { console.error(e); process.exitCode=1; });

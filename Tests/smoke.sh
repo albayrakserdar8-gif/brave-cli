@@ -63,12 +63,15 @@ parses '"undo":true' t5 network online
 parses '"as":"playwright"' t5 record --stop --as playwright
 parses '"action":"start"' t5 video start -o /tmp/x.mp4
 parses '"action":"stop"' t5 video stop
-parses '"ax":true,"background":true' t5 click e2 --background --ax
+parses '"background":true,"cdp":true' t5 click e2 --background --cdp
+parses '"cdp":true' t5 scroll 300 --cdp
+parses '"synthetic":true' t5 type e2 hello --synthetic
 parses '"text":"--background"' t5 type -- --background
 check "background and os conflict" test "$(code t5 click e2 --os --background)" = 2
-check "ax is explicit background only" test "$(code t5 click e2 --ax)" = 2
-check "ax does not submit" test "$(code t5 fill e2 value --background --ax --submit)" = 2
-check "ax requires one field" test "$(code t5 fill e1=a e2=b --ax --background)" = 2
+check "ax is gone" test "$(code t5 click e2 --background --ax)" = 2
+check "cdp and os conflict" test "$(code t5 click e2 --cdp --os)" = 2
+check "cdp and synthetic conflict" test "$(code t5 click e2 --cdp --synthetic)" = 2
+check "select has no cdp flag" test "$(code t5 select e1 name --cdp)" = 2
 check "show cannot be background" test "$(code t5 show --background)" = 2
 parses '"dy":-400' t5 scroll -400
 parses '"dy":400' t5 scroll e30 400

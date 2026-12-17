@@ -107,7 +107,7 @@ Just ask the agent:
 | `T locator R`, `T highlight R` | A CSS selector for R that lasts across page loads; a box around R in your view |
 | `T js CODE [R]` | Run JavaScript in the page (async function body, 15 s limit; `-` reads stdin); an element after the code is `el` |
 | `T shot [--full]` | JPEG of the viewport, an element, a region or the whole page; prints its path |
-| `T resize W H` | Viewport size of an agent tab; one that shares a window first moves into its own (no phone user agent or touch; Brave's windows are at least 500 px wide) |
+| `T resize W H` | Viewport size of an agent tab; one that shares a window first moves into its own (no phone user agent or touch; under 500 px wide it moves into a popup window, which has no tab strip) |
 | `T route PATTERN`, `T unroute` | Mock the tab's fetch/XHR (`--status`, `--body`, `--resp-header`, `--delay`), `--block` or `--redirect` them, or change their `--header`s. `--global` does the same for every kind of request, in every tab; `--doc` adds the page itself |
 | `T storage`, `T cookies` | List, get, set or delete localStorage/sessionStorage, or the site's cookies (HttpOnly too) |
 | `T state save\|load FILE` | The site's cookies and web storage to a file (mode 0600) and back |
@@ -131,10 +131,10 @@ How it behaves:
 - **Refs.** `read` gives each element a ref like `e12`, which the actions use. Refs last for the current page only.
 - **Tabs.** Tabs get stable ids like `t3`. Before every action the extension checks it is still the expected tab, so brave never acts on the wrong one. Commands without a tab id use the last tab used; new tabs open in the background. `open --private` opens a private window (later private tabs join it; it needs Allow in Private). A window brave opens gets a size and place of its own (1280x900 at most); `tabs` marks such tabs `(private)`. Tabs opened with `open`, and tabs their clicks open (`→ opened t6`), are marked `(agent)`; if no command uses one for 30 minutes, the daemon closes it, unless it is the visible tab in one of your windows or was brought forward with `show`. `BRAVE_TAB=t3` in the environment makes t3 the tab for commands that name none.
 - **Rich text.** `select R "words"` selects text in a field or editor; `key cmd+b R` (or `cmd+i`, `cmd+u`) then formats it, also in editors inside frames that cannot take focus.
-- **Results.** Actions wait for page loads and report `→ title | url` when the page changes. They also report new text, failed requests (4xx/5xx) and other fields that changed. In a tab that is not showing, Brave runs timers at most once a second, so an action waits up to 2 s for a late change there (1.2 s in a visible tab).
+- **Results.** Actions wait for page loads and report `→ title | url` when the page changes. They also report new text, failed requests (4xx/5xx) and other fields that changed. An action waits up to 1.2 s for a late change.
 - **Background input.** Add `--background` to an input command, for example `brave t5 fill --sel '#name' Ada --background`. The CLI never selects a tab, raises Brave or sends system events in this mode. It guards synchronous popup, window focus and print requests. A page policy that prevents installing the guards stops the action. Page handlers can still have side effects, including delayed actions outside the guard. A blocked request can follow a successful edit, so check before retrying. `shot --background` uses only extension capture on an already selected tab. `--os` and `--background` are mutually exclusive.
-- **Accessibility.** `--background --ax` (click or fill through native accessibility in an inactive Brave) does not work in Brave as it is: Brave shows a page to Accessibility only with its web accessibility mode on (`brave://accessibility`, which slows it down; untested with it on). The command fails with that message and sends nothing. Use `--os`, or plain `--background`.
-- **Input.** By default clicks and typing are in-page events: Brave stays in the background and you keep your cursor. `--os` sends real mouse/keyboard events for sites that ignore in-page events; it briefly brings Brave to the front.
+- **Trusted input.** In a Brave started with `--silent-debugger-extension-api`, brave sends real mouse and key input to a tab where it is, through the extension's debugger: `click`, `dblclick`, `hover`, `type`, `key` and `fill` on a text field then use it by themselves, Brave stays in the background and you keep your cursor. `brave relaunch` restarts Brave that way and reopens its windows (run it yourself, in a terminal; private windows and text typed into pages are lost; it lasts until Brave is next started another way, from the Dock for one). `brave status` says `input: trusted` or `input: in-page`. `--cdp` fails instead of falling back to in-page events (and adds `scroll` and a pointer `drag`); `--synthetic` forces in-page events. Without the switch Brave shows a "started debugging this browser" bar in every window while a debugger is attached, so brave never attaches then. The switch silences that bar for every extension that has the debugger permission, not only this one.
+- **Input.** Without trusted input, clicks and typing are in-page events: Brave stays in the background and you keep your cursor, but some sites ignore them. `--os` sends real system mouse/keyboard events as a last resort; it briefly brings Brave to the front.
 - **Dialogs.** `alert` is accepted, `confirm`/`prompt` are dismissed unless `dialog` or `click --answer` sets an answer first. Each one is reported in the result. Only tabs brave works in are affected; your own browsing keeps normal dialogs.
 - **Screenshots.** If Brave is on another Space or full screen, it is brought forward for about a second, then the previous app comes back.
 - **Bot checks.** `open`, `go` and `wait --load` recognise check pages (Cloudflare "Just a moment…", PerimeterX, captchas) and wait up to 20 s for them to pass by themselves; the result then describes the real page. A check that stays is an error naming the tab, so you can show it and solve it, then `wait --load`. A block page (Cloudflare's "Sorry, you have been blocked", "Access denied" with HTTP 403) is not a check: `go`, `open`, `wait --load`, and a `click` or `js` that loads one, fail at once with `blocked`, and further loads and reloads of that site are refused for 15 minutes (`brave rate SITE reset` ends that; back and forward still work). brave does not try to get around blocks: no fingerprint changes, no retries.
@@ -159,9 +159,9 @@ One daemon serves every agent and session; it exits after 30 idle minutes.
 In Brave (2026-12-17; Brave 1.101.63, Chromium 159, macOS 27.2, one Mac):
 
 - `make test` passes.
-- `make test-live` passes: 234 checks, 2 skipped (downloads, because Brave asks where to save each file; and the set that brings Brave forward). With `LIVE_INTRUSIVE=1`: 246 checks, 1 skipped.
+- `make test-live` passes: 235 checks, 2 skipped (downloads, because Brave asks where to save each file; and the set that brings Brave forward). With `LIVE_INTRUSIVE=1`: 247 checks, 1 skipped.
 - Checked by hand: a private window, `pdf`, `shot`, `video`, and mocks on an https page (plain and `--global`).
-- Not working: `--background --ax` (see Limits).
+- Trusted input (the debugger, December 2026): in a Brave started with the switch, `LIVE_INTRUSIVE=1 LIVE_FOCUS=1 make test-live` passed all 260 checks with none skipped; every click, key and typed text in them went through the debugger, to tabs that were not showing, and Brave never came forward. Without the switch the same script passes with in-page input. Eight Claude Haiku agents then worked in parallel on real sites (the-internet, two TodoMVC builds, automationexercise, Wikipedia, Hacker News, toscrape, httpbin) and passed 44 of 48 tasks; what they found is fixed or listed under Limits. A screenshot of a tab that is not showing is taken through the debugger too, without selecting the tab. Not tried yet: private windows, more than one profile.
 - Not tested: downloads that save without asking, native JavaScript dialogs on a site's first load, Tor windows, other Chromium browsers, several profiles. No agent round on real sites has run in Brave yet.
 
 ### Before the fork (safari-cli, in Safari)
@@ -216,7 +216,7 @@ An eleventh round (November 2026) came from two sessions. Agents in a harness th
 ## Limits
 
 - Closed shadow roots made by script are read (the page still sees them closed); ones declared in HTML (`shadowrootmode="closed"`) are not. Up to 8 iframes are read.
-- Some sites ignore in-page events, and `hover` only emulates readable CSS `:hover` rules. Use `--os` there.
+- Without trusted input some sites ignore brave's in-page events, and `hover` only emulates readable CSS `:hover` rules. Run `brave relaunch`, or use `--os` there.
 - `--os` keys follow the keyboard layout (character keys are looked up on the current layout), so `cmd+i` works on Turkish Q as well as on AZERTY; `key A` types an upper-case A.
 - On sites with strict CSP (GitHub, Gmail), `js` runs in the extension's own script world: it sees the DOM but not the page's JavaScript variables.
 - `--os` clicks assume all browser chrome is above the page. With a toolbar or panel below it, a click can land off target.
@@ -237,20 +237,20 @@ An eleventh round (November 2026) came from two sessions. Agents in a harness th
 - Bot checks and block pages are recognised by their titles and markup; others pass unnoticed. Pacing and the hold after a block page cover `go`, `open` and `crawl`, not clicks that load a page; the hold lasts only as long as the daemon. brave does not get around blocks; when a site blocks the browser, the user decides what happens next.
 - `main.js` (console and network hooks, dialog overrides, the recorder, route copies, attachShadow wrapping and media emulation support) and `relay.js` (carries a mock's answer) run on every page you visit, not only pages brave works in. What they keep is bounded (previews, 4000-char bodies), and dialogs and routes act only in tabs brave has touched.
 - A plain route's page copy outlives a daemon that crashed or was killed: until its lease ends (at most 37 min) or the next brave call to the tab, fetch/XHR that a mock matches fail, because nothing answers for the mock.
-- Timers in a tab that is not showing run at most once a second, and `requestAnimationFrame` not at all; agent tabs are usually such tabs. brave waits for it (up to 2 s after an action, 1.3 s after a `js` that navigates from a timer), but pages that animate or poll are slower there. `show` the tab when that matters.
-- Brave's windows are at least 500 px wide, so `resize` cannot make a narrower viewport; the result gives the size it got.
+- Brave runs the timers of a tab that is not showing at most once a second, and `requestAnimationFrame` not at all; agent tabs are usually such tabs. On the pages brave works in, the extension keeps those timers instead (measured: ten 50 ms timers in about 1 s, where Brave alone takes 10 s) and an animation frame comes every 50 ms. Timers set before brave first touched a page stay slow, CSS transitions do not advance, and observers of what is on screen do not fire. `show` the tab when that matters.
+- Brave's windows are at least 500 px wide. `resize` to less moves the tab into a popup window (no tab strip); private tabs cannot go there.
 - With "Ask where to save each file before downloading" on (Brave's default), a download waits for the user's save panel; the result says so. Turn it off in `brave://settings/downloads` to let downloads save by themselves. `downloads` reads Brave's own list through the extension, so it needs the extension connected.
-- `--background --ax` does not work: Brave shows pages to Accessibility only with its web accessibility mode on (`brave://accessibility`), which was not tested. Use `--os`.
+- Trusted input reaches the top document only. Frame refs, targets covered by another element, checkboxes, selects and pickers get in-page events (with `--cdp`: an error), as do `scroll` and `drag` unless `--cdp` is given. Typing into an editor inside a frame from another site can therefore still go wrong. A click on a file or colour input is refused, since a real one opens a system panel. A new-tab link is opened by brave itself, in the background; a page script that opens a window after a trusted click brings Brave forward for about 2 s before the app you were in comes back. With `--background`, a click that asks for a popup or a new window is refused as before, and the message says to repeat it without `--background`.
 - Brave Shields: fingerprinting protection randomizes values a page reports (`outerWidth`, `outerHeight`, screen position, canvas), also to scripts brave runs. De-AMP, debouncing and the removal of tracking parameters can make the address a load ends on differ from the one asked.
 - `text` mode trims link text and data-table cells (200 chars, 60 rows); complex tables may lose layout. Tables used for page layout are read as text.
-- Reading response bodies of every request would need the debugger API, which shows a warning bar in every window; brave does not use it.
+- The debugger is used for input only, and only the input methods are let through by the extension. Reading the response body of every request through it is not done.
 
 ## Development
 
 ```bash
 make test                                                   # build, page-script syntax, selftest, CLI and daemon test
 make test-live                                              # live checks in the real Brave (extension on; its own background tabs)
-LIVE_INTRUSIVE=1 make test-live                             # also shot and --os input, which bring Brave forward
+LIVE_INTRUSIVE=1 make test-live                             # also shot, video, --os input and the save panel, which bring Brave forward
 (cd Tests && python3 -m http.server 8765 --bind 127.0.0.1)  # serve test pages
 ```
 

@@ -2,9 +2,9 @@
 
 ## Input order
 
-1. Use `--background` on every input below. Check `read --diff` or the field value before retrying. Even a blocked popup can follow a successful action.
-2. `--background --ax` (native accessibility input) fails in Brave unless its web accessibility mode is on (`brave://accessibility`); the error says so. Do not retry it; go to step 3.
-3. Use `--os` only as a last resort if the user allows interruption and the verb supports it. Remove both background flags. Brave comes forward. Accessibility is required.
+1. Use `--background` on every input below. Check `read --diff` or the field value before retrying: a blocked popup can follow a successful action.
+2. Input is real mouse and keys when `brave status` says `input: trusted`, else in-page events, which some sites ignore: ask the user to run `brave relaunch` (never run it yourself). "did not receive the input": retry once, then `--synthetic`.
+3. `--os` only as a last resort, if the user allows it and the verb supports it, without `--background`. Brave comes forward; needs Accessibility.
 
 ## Fields
 
@@ -20,7 +20,7 @@
 ## Clicks and pointer
 
 - `click e12 --right` opens a context menu. `drag e4 --to e6` (or `--to '#column-b'`) drags and drops.
-- `hover e5 --background` applies readable CSS hover rules. Check the menu with `read`.
+- `hover e5 --background`: a real hover with trusted input, else readable CSS hover rules. Check the menu with `read`.
 - `scroll` (one screen), `scroll -400`, `scroll e30` (into view), `scroll e30 400` (the box that holds it).
 
 ## Keys and rich text

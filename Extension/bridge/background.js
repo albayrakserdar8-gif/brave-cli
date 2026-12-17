@@ -188,9 +188,33 @@ async function ownBounds() {
   return { left: big.left + 15, top: big.top + 15, width, height };
 }
 
+// Trusted input and capture through chrome.debugger (brave's --cdp path). Attaching shows Brave's
+// "started debugging this browser" bar in every window unless Brave was started with
+// --silent-debugger-extension-api; the daemon checks that before it sends this op. Only the
+// methods below are passed on, and no domain is enabled, so a page has little to notice.
+const CDP_OK = /^(Input\.(dispatchMouseEvent|dispatchKeyEvent|insertText)|Emulation\.setFocusEmulationEnabled|Page\.(captureScreenshot|handleJavaScriptDialog|getLayoutMetrics))$/;
+const dbg = new Map();     // tab id -> { port, timer }: tabs the debugger is attached to
+const dbgGone = new Map(); // tab id -> why Brave detached it (canceled_by_user, target_closed)
+async function dbgOff(id) {
+  const d = dbg.get(id);
+  if (!d) return;
+  clearTimeout(d.timer);
+  dbg.delete(id);
+  await chrome.debugger.detach({ tabId: id }).catch(() => {});
+}
+if (chrome.debugger) chrome.debugger.onDetach.addListener((src, reason) => {
+  const d = dbg.get(src.tabId);
+  if (!d) return;
+  clearTimeout(d.timer);
+  dbg.delete(src.tabId);
+  dbgGone.set(src.tabId, reason);
+  cap(dbgGone, 50);
+});
+
 const ops = {
   async tabs() {
-    const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
+    // Popup windows too: a tab brave made narrower than Brave's 500 px minimum lives in one.
+    const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal', 'popup'] });
     wins.sort((a, b) => (b.focused ? 1 : 0) - (a.focused ? 1 : 0));
     const out = [];
     for (const w of wins) for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
@@ -332,10 +356,13 @@ const ops = {
     return { ok: out, n: bornN };
   },
   async agents(m, port) { if (m.x && m.x.length) agentTabs.set(port, new Set(m.x)); else agentTabs.delete(port); return { ok: 1 }; },
-  // A tab moved into a new window of its own (brave resize, which must not resize the user's windows).
+  // A tab moved into a new window of its own (brave resize, which must not resize the user's
+  // windows). `pop`: a popup window, which has no tab strip and may be narrower than 500 px.
   async movewin(m) {
     const t = await tabAt(m); if (!t) return { stale: 1 };
-    await chrome.windows.create({ tabId: t.id, focused: false, ...(await ownBounds()) });
+    const cur = await chrome.windows.get(t.windowId, { populate: true });
+    if (m.pop && cur.type === 'popup' && cur.tabs.length === 1) return { w: cur.id, i: 1 };
+    await chrome.windows.create({ tabId: t.id, focused: false, ...(m.pop ? { type: 'popup' } : {}), ...(await ownBounds()) });
     const now = await chrome.tabs.get(t.id);
     return { w: now.windowId, i: now.index + 1 };
   },
@@ -355,10 +382,52 @@ const ops = {
   },
   // Cancels a download that has not ended (one still waiting for the user to pick a place, say).
   async dlcancel(m) { await chrome.downloads.cancel(m.k); return { ok: 1 }; },
+  // One gesture: the commands run in order on the tab's debugger session (attached on first use,
+  // detached 20 s after the last). `w` waits before a command, `ms` adds each command's time.
+  // A failed or unanswered command ends the list; `fail` says which. Focus emulation never
+  // outlives the call.
+  async cdp(m, port) {
+    if (!chrome.debugger) throw new Error('The Brave CLI Bridge extension has no debugger permission yet; update it with `make install`.');
+    const cmds = m.cmds || [];
+    for (const c of cmds) if (!CDP_OK.test(c.m)) throw new Error('cdp method not allowed: ' + c.m);
+    const t = await tabAt(m); if (!t) return { stale: 1 };
+    let d = dbg.get(t.id);
+    const was = dbgGone.get(t.id);
+    if (!d) {
+      await chrome.debugger.attach({ tabId: t.id }, '1.3');
+      d = { port };
+      dbg.set(t.id, d);
+      dbgGone.delete(t.id);
+    }
+    clearTimeout(d.timer);
+    const send = (method, p) => new Promise((res, rej) => {
+      const timer = setTimeout(() => rej(new Error(method + ' was not answered')), m.t || 6000);
+      chrome.debugger.sendCommand({ tabId: t.id }, method, p || {}).then((r) => { clearTimeout(timer); res(r || {}); }, (e) => { clearTimeout(timer); rej(e); });
+    });
+    const out = [];
+    let fail = null, focus = false;
+    try {
+      for (const c of cmds) {
+        if (c.w) await new Promise((r) => setTimeout(r, Math.min(+c.w || 0, 2000)));
+        if (c.m === 'Emulation.setFocusEmulationEnabled') focus = !!(c.p && c.p.enabled);
+        const t0 = performance.now();
+        const r = await send(c.m, c.p);
+        out.push(m.ms ? { ms: Math.round(performance.now() - t0), r } : r);
+      }
+    } catch (e) { fail = String((e && e.message) || e); }
+    if (focus) await send('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {});
+    if (dbg.has(t.id)) d.timer = setTimeout(() => dbgOff(t.id), 20000);
+    return { ok: out, ...(fail ? { fail } : {}), ...(was ? { was } : {}) };
+  },
+  // Detaches the debugger from this daemon's tabs (daemon shutdown).
+  async cdpoff(m, port) {
+    for (const [id, d] of [...dbg]) if (d.port === port) await dbgOff(id);
+    return { ok: 1 };
+  },
   // What this copy can do (brave status).
   async info() {
     const self = await chrome.management?.getSelf?.().catch(() => null);
-    return { ok: { version: chrome.runtime.getManifest().version, userScripts: !!(chrome.userScripts && chrome.userScripts.execute), private: await chrome.extension.isAllowedIncognitoAccess(), ...(self ? { install: self.installType } : {}) } };
+    return { ok: { version: chrome.runtime.getManifest().version, userScripts: !!(chrome.userScripts && chrome.userScripts.execute), private: await chrome.extension.isAllowedIncognitoAccess(), debugger: !!chrome.debugger, ...(self ? { install: self.installType } : {}) } };
   },
   // Loads the extension's files again from disk (after `make install` changed them).
   async reload() { setTimeout(() => chrome.runtime.reload(), 100); return { ok: 1 }; },
@@ -379,6 +448,16 @@ chrome.runtime.onMessage.addListener((m, sender, send) => {
   return true;
 });
 
+// Timers for armed pages in tabs that are not showing (main.js `fastTimers`, through relay.js):
+// Brave runs a hidden page's own timers at most once a second; this worker's are on time.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'smcp-timer') return;
+  port.onMessage.addListener((m) => {
+    if (!Array.isArray(m)) return;
+    setTimeout(() => { try { port.postMessage(m[0]); } catch (e) { /* the page is gone */ } }, Math.min(Math.max(+m[1] || 0, 0), 0x7fffffff));
+  });
+});
+
 const socks = new Map();
 function connect(port) {
   if (socks.has(port)) return;
@@ -393,6 +472,7 @@ function connect(port) {
     authed.delete(ws);
     if (socks.get(port) === ws) socks.delete(port);
     agentTabs.delete(port);
+    for (const [id, d] of [...dbg]) if (d.port === port) dbgOff(id);
     // A daemon that went away leaves rules pointing at its dead mock server, which would break
     // matching requests in every tab: drop them unless it is back within a few seconds.
     if (st.ok) setTimeout(() => {

@@ -292,8 +292,28 @@ enum PageAgent {
     // dialogs stay Brave's own. Arming reaches child frames by postMessage, and their
     // answered dialogs are reported back to the top frame.
     // The flag survives same-site navigations in the tab, so a dialog during the next load is answered too.
+    // Brave runs the timers of a page in a tab that is not showing at most once a second, and no
+    // animation frames at all; the tabs brave works in are mostly such tabs. On armed pages a
+    // timer set while the page is hidden is kept by the extension's worker instead (relay.js),
+    // with the page's own timer behind it should the worker not answer; an animation frame
+    // becomes a 50 ms timer. Pages the user browses keep their native timers.
+    function fastTimers(){if(M.ft)return;M.ft=1;
+      var st=window.setTimeout,ct=window.clearTimeout,si=window.setInterval,raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame,T={},n=1e9;
+      function ask(id,ms){try{document.dispatchEvent(new CustomEvent('__smcp_tq',{detail:id+','+ms}))}catch(e){}}
+      function fire(id){var t=T[id];if(!t)return;ct(t.nat);
+        if(t.iv){t.nat=st(function(){fire(id)},t.ms+1500);ask(id,t.ms)}else delete T[id];
+        t.f.apply(window,t.a)}
+      function add(f,ms,a,iv){var id=++n;ms=Math.min(Math.max(iv?4:0,+ms||0),0x7fffffff);var t=T[id]={f:f,a:a,iv:iv,ms:ms};
+        t.nat=st(function(){fire(id)},iv?ms+1500:ms);ask(id,ms);return id}
+      function drop(id){var t=T[id];if(!t)return false;ct(t.nat);delete T[id];return true}
+      document.addEventListener('__smcp_tr',function(e){fire(e.detail)});
+      window.setTimeout=function(f,ms){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return st.apply(window,arguments);return add(f,ms,[].slice.call(arguments,2),0)};
+      window.setInterval=function(f,ms){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return si.apply(window,arguments);return add(f,ms,[].slice.call(arguments,2),1)};
+      window.clearTimeout=window.clearInterval=function(id){if(!drop(id))return ct.apply(window,arguments)};
+      if(raf){window.requestAnimationFrame=function(f){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return raf.apply(window,arguments);return add(function(){f(performance.now())},50,[],0)};
+        window.cancelAnimationFrame=function(id){if(!drop(id))return caf.apply(window,arguments)}}}
     M.dlg=[];M.dp=null;M.armed=false;try{M.armed=sessionStorage.getItem('__smcp_armed')==='1'}catch(e){}
-    function arm(dp){M.armed=true;hookCon();try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;
+    function arm(dp){M.armed=true;hookCon();fastTimers();try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;
       // A prompt's text goes only to same-origin frames; a cross-origin one hears just accept or dismiss.
       for(var i=0;i<frames.length;i++){var f=frames[i],same=false;try{if(f.__smcpM){f.__smcpM.policy(dp);same=true}}catch(e){}
         if(!same)try{f.postMessage({__smcp:'arm',dp:dp==null||dp==='dismiss'||dp==='accept'?dp:'accept'},'*')}catch(e){}}}
@@ -315,6 +335,9 @@ enum PageAgent {
     if(wo)window.open=function(u){var w=wo.apply(window,arguments);
       if(M.armed&&M.opens.length<20)try{M.opens.push({u:u?new URL(String(u),location.href).href:'about:blank',b:w?0:1})}catch(e){}return w};
     M.popTake=function(){return M.opens.splice(0)};
+    // Trusted input makes the page look shown for its length (focus emulation), and Brave slows the
+    // timers a handler sets then as soon as it ends: they are kept by the extension too, for 3 s.
+    M.hold=function(){M.hu=Date.now()+3000;return 1};
     function ser(v){if(v===undefined)return'undefined';if(v instanceof Element)return el(v);if(typeof v==='function')return String(v).slice(0,200);
       try{var j=JSON.stringify(v,function(k,x){return x instanceof Element?el(x):typeof x==='bigint'?String(x):x});return j===undefined?String(v):j}catch(e){return String(v)}}
     function el(e){return'<'+e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+'> '+JSON.stringify(clip(e.innerText||e.textContent||e.value||'',50))}
@@ -348,7 +371,7 @@ enum PageAgent {
       try{Object.defineProperty(this,'shadowRoot',{configurable:true,get:function(){return null}});Object.defineProperty(r,'mode',{configurable:true,get:function(){return'closed'}})}catch(e){}
       return r};
       try{Object.defineProperty(sh,'toString',{value:function(){return nat}});Object.defineProperty(Element.prototype,'attachShadow',{value:sh,writable:true,configurable:true,enumerable:true})}catch(e){}}
-    hook();if(M.armed)hookCon();booted=1;
+    hook();if(M.armed){hookCon();fastTimers()}booted=1;
     })()
     """#
 
@@ -982,55 +1005,62 @@ enum PageAgent {
       window.addEventListener('click',guard,true);window.addEventListener('submit',guard,true);
       timer=setTimeout(release,5000);return release}
     function checkGuard(blocked){
-      if(blocked)throw new Error('--background blocked a popup, focus request or native action; page handlers may have run')}
+      if(blocked)throw new Error('--background refused a new tab or window, a focus request or a system panel; page handlers may have run. Check the page; to let it open, repeat without --background (a new tab is reported as → opened tN)')}
     S.background=function(a){
       var release=backgroundGuard(),result;
       try{result=act1(a)}finally{checkGuard(release())}
       return result};
-    // AXDOMIdentifier is meaningful only within one top-level document. Match a
-    // unique native control and confirm the trusted event on that same node.
-    S.axTokens=true;
-    function axUntag(token){
-      var p=S.axTmp;if(!p||p.token!==token)return;
-      S.axTmp=null;clearTimeout(p.timer);
-      if(p.el.id===p.id)p.el.removeAttribute('id')}
-    function ax(a){
-      if(!a.token)throw new Error('AX action needs a token');
-      try{return axAction(a)}catch(e){axUntag(a.token);throw e}}
-    function axAction(a){
-      if(a.op==='axEnd'){
-        if(!S.axEnd||S.axToken!==a.token){if(a.cancel){axUntag(a.token);return true}throw new Error('AX action could not be verified; do not repeat automatically')}
-        return S.axEnd(a)}
-      if(document.hasFocus())throw new Error('--ax needs a selected tab in an inactive Brave window');
-      var t=need(a),el=t.el,fill=a.action==='fill',role='';
-      if(el.getRootNode()!==document||el.matches(':disabled')||!inside(el,deep(t.x,t.y)))
-        throw new Error('--ax needs a visible, enabled control');
-      if(fill&&el.tagName==='INPUT'&&el.type==='text'&&!el.readOnly&&!secret(el))role='AXTextField';
-      if(!fill&&el.tagName==='BUTTON'&&(!el.form||el.type==='button')&&!el.closest('a[href]'))role='AXButton';
-      if(!fill&&el.tagName==='INPUT'&&el.type==='checkbox')role='AXCheckBox';
-      if(!role)throw new Error('--ax supports plain buttons, checkboxes and plain text fields');
-      if(a.op==='axInfo'){
-        if(S.axEnd||S.axTmp)throw new Error('AX action busy');
-        if(!el.hasAttribute('id')){
-          var id='__smcp_ax'+a.token;if(document.getElementById(id))throw new Error('AX id collision');
-          S.axTmp={el:el,id:id,token:a.token,timer:setTimeout(function(){if(S.axToken!==a.token)axUntag(a.token)},5000)};
-          el.id=id}}
-      if(!el.id||document.querySelectorAll('#'+CSS.escape(el.id)).length!==1||!inside(el,deep(t.x,t.y)))
-        throw new Error('--ax needs a visible control with a unique, nonempty id');
-      if(a.op==='axStart'){
-        if(S.axTmp&&S.axTmp.token!==a.token)throw new Error('AX target changed');
-        if(S.axEnd||el.id!==a.dom||role!==a.role||ref(el)!==a.node)throw new Error('AX target changed or busy');
-        var release=backgroundGuard(),hit=false,kind=fill?'input':'click';
-        function observe(e){if(e.isTrusted&&e.composedPath().includes(el))hit=true}
-        window.addEventListener(kind,observe,true);
-        S.axToken=a.token;var timer=setTimeout(function(){if(S.axEnd&&S.axToken===a.token)S.axEnd({cancel:true})},4500);
-        S.axEnd=function(q){
-          clearTimeout(timer);S.axEnd=null;S.axToken=null;window.removeEventListener(kind,observe,true);axUntag(a.token);
-          var blocked=release();if(q.cancel)return;
-          checkGuard(blocked);
-          if(fill?el.value!==q.text:!hit)throw new Error('AX action could not be verified; do not repeat automatically');
-          return (fill?'filled ':'clicked ')+desc(el)+' (Accessibility)'};return true}
-      return {dom:el.id,role:role,node:ref(el)}}
+    // Trusted input (the extension's debugger). `tin` does what act1 does before an action and
+    // measures the target; `tout` says whether the page saw a trusted event since, so input that
+    // Brave dropped is never reported as done.
+    S.tin=true;
+    function tin(a){var A=a.action,g=geom(a),t=target(a);S.note='';
+      if(t){var to=t.to||t.el,e=t.el;
+        if(to.closest&&to.closest('input[type=file],input[type=color]'))throw new Error('a real click here opens a system panel; use upload for files');
+        // A read-only or disabled field is left to the in-page action, which says so.
+        if(!e.readOnly&&!e.matches(':disabled')&&(e.tagName==='TEXTAREA'||e.isContentEditable||e.tagName==='INPUT'&&/^(text|search|url|tel|email|password|number|)$/.test((e.getAttribute('type')||'').toLowerCase())))g.tx=1;
+        if(e.tagName==='IFRAME'||to.tagName==='IFRAME')g.fr=1;
+        if(t.x<0||t.y<0||t.x>innerWidth||t.y>innerHeight)g.off=1}
+      S.fx=1;S.f0=null;S.slider=false;
+      if(A==='click'||A==='dblclick'||A==='key'||A==='hover'||a.submit){watch(A==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(x){}S.pop='';try{mcall('popTake')}catch(x){}}
+      fsnap(a);S.q0=null;try{S.q0=mcall('nn0')}catch(x){}
+      if(t&&A==='click'&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.to.tagName)||t.to.isContentEditable))S.fx=1;
+      if(a.text!=null&&(A==='click'||A==='dblclick'))try{mcall('policy',[String(a.text).replace(/^answer\s*[:=]?\s*/i,'')])}catch(x){}
+      if(t&&(A==='click'||A==='dblclick')){S.pop=popOf(t.to);S.dl=dlOf(t.to)}
+      if(S.tw)S.tw.off();
+      try{mcall('hold')}catch(x){}
+      var w=S.tw={seen:{},can:0,el:t?t.el:null,ae:document.activeElement},ev=['pointerdown','pointermove','mousedown','mousemove','keydown','wheel','beforeinput','input','contextmenu'],h=function(x){if(x.isTrusted)w.seen[x.type]=1};
+      // A wheel the compositor scrolls with may never reach the page as an event; the scroll does.
+      if(A==='scroll')ev.push('scroll');
+      // --background keeps its promise with real input too: new windows, focus requests and system panels are refused.
+      if(a.background)w.rel=backgroundGuard();
+      // Keys the page cancelled, seen once its handlers have run.
+      var kc=function(x){if(x.isTrusted&&x.defaultPrevented){if(x.key.length===1&&!x.metaKey&&!x.ctrlKey)w.can++;w.pd=1}};window.addEventListener('keydown',kc);
+      w.off=function(){clearTimeout(w.t);window.removeEventListener('keydown',kc);ev.forEach(function(n){window.removeEventListener(n,h,true)});if(S.tw===w)S.tw=null;if(w.rel){var r=w.rel;w.rel=null;return r()}};
+      ev.forEach(function(n){window.addEventListener(n,h,true)});w.t=setTimeout(w.off,8000);
+      if(S.note)g.note=S.note;return g}
+    function tout(a){var w=S.tw,o=w?{hit:0}:{nw:1},f=document.activeElement,de=document.documentElement,A=a.action;if(w&&w.off())o.bl=1;
+      // The event that makes the action: a move that arrived says nothing about the press after it.
+      if(w)(({click:['pointerdown','mousedown'],dblclick:['pointerdown','mousedown'],rclick:['pointerdown','mousedown','contextmenu'],drag:['pointerdown','mousedown'],hover:['pointermove','mousemove'],
+        key:['keydown'],type:['keydown','beforeinput','input'],fill:['beforeinput','input','keydown'],scroll:['wheel','scroll']})[A]||Object.keys(w.seen)).forEach(function(n){if(w.seen[n])o.hit=1});
+      if(A==='dblclick')try{mcall('policy',[null])}catch(x){}
+      o.s='scroll '+Math.round(scrollY)+'/'+Math.max(0,de.scrollHeight-innerHeight);if(!w)return o;
+      // Named as it is now: a button's text often changes when it is pressed.
+      if(w.el&&w.el.isConnected)o.d=desc(w.el);
+      var ed=f&&f!==document.body&&(/^(INPUT|TEXTAREA)$/.test(f.tagName)||f.isContentEditable);
+      if(ed&&(A==='type'||A==='fill'))o.f=desc(f)+(f.isContentEditable?fval(f):state(f))+(w.can?' ('+w.can+' key'+(w.can>1?'s':'')+' cancelled by the page)':'');
+      if(A==='key'){var k=String(a.key||'').split('+').pop()||'+',r=w.pd?' (handled by page)':'',all=false,cmd=/cmd|meta|ctrl/i.test(a.key),
+          ki={metaKey:/cmd|meta/i.test(a.key),ctrlKey:/ctrl/i.test(a.key),altKey:/alt|option/i.test(a.key)};
+        if(f!==w.ae&&f&&f!==document.body)r+=' (focus: '+desc(f)+')';
+        try{all=ed&&!f.isContentEditable&&f.value.length>0&&f.selectionStart===0&&f.selectionEnd===f.value.length}catch(x){}
+        // As the in-page key reports: the value after an editing key, the state after cmd+b/i/u in an editor.
+        if(ed&&f===w.ae){var fm=f.isContentEditable?fmt(k,ki):'';
+          if(all&&cmd&&/a$/i.test(a.key)){r+=' (all selected)';S.fx=1}
+          else if(f.isContentEditable&&cmd&&/a$/i.test(a.key)&&seltext()){r+=seltext();S.fx=1}
+          else if(fm){r+=fm;S.fx=1}
+          else if(/^(Backspace|Delete)$|^.$/.test(k)&&!cmd){r+=fval(f);S.fx=1}}
+        o.k=r}
+      return o}
     function act(a){S.note='';if(a.text!=null&&(a.action==='dialog'||a.action==='click'||a.action==='dblclick'))a.text=String(a.text).replace(/^answer\s*[:=]?\s*/i,'');var r=a.background?S.background(a):act1(a);return r+S.note}
     function act1(a){var t;S.fx=1;S.f0=null;S.slider=false;
       if(a.action==='click'||a.action==='dblclick'||a.action==='key'||a.action==='hover'||a.submit){watch(a.action==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(e){}S.pop='';try{mcall('popTake')}catch(e){}}
@@ -1138,7 +1168,7 @@ enum PageAgent {
       // u0: the address before the call, so a history.pushState route change counts as a change.
       // rt: the route copy the daemon stands behind for this tab; main.js drops any other before the op runs.
       var u0=location.href,rt;if(typeof a.rt==='string')try{rt=mcall('rchk',[a.rt])}catch(e){}
-      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):/^ax(Info|Start|End)$/.test(a.op)?ax(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
+      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='tin'?tin(a):a.op==='tout'?tout(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
       catch(e){return JSON.stringify({e:String(e&&e.message||e)})}};
     })()
     """#

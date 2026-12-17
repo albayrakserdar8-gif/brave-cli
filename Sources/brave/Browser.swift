@@ -177,14 +177,32 @@ final class ExtBrowser {
         return (list.map { (xid: $0.0, wid: $0.1, opener: $0.2, url: $0.3) }, n)
     }
 
+    /// One gesture through the extension's debugger session (`Cdp`): the answers, and `fail` when
+    /// a command was refused or not answered. nil: the tab moved (re-sync and retry).
+    func cdp(_ tab: TabRef, _ e: Expect, _ cmds: [[String: Any]], timeout: Int = 6000) throws -> (ok: [[String: Any]], fail: String?)? {
+        let r = try bridge.call("cdp", at(tab, e).merging(["cmds": cmds, "t": timeout]) { $1 }, timeout: Double(timeout) / 1000 * 2 + 6)
+        if r["stale"] != nil { return nil }
+        return (r["ok"] as? [[String: Any]] ?? [], r["fail"] as? String)
+    }
+
+    /// Whether this copy of the extension has the debugger (asked once per connection).
+    private var cdpKnown: (gen: Int, ok: Bool)?
+    var cdpReady: Bool {
+        if let k = cdpKnown, k.gen == bridge.generation { return k.ok }
+        guard let info = (try? bridge.call("info", timeout: 3))?["ok"] as? [String: Any] else { return false }
+        let ok = info["debugger"] as? Bool == true
+        cdpKnown = (bridge.generation, ok)
+        return ok
+    }
+
     /// Tells the extension which tabs are this daemon's, so their pages are armed as they commit.
     func agents(_ xids: [Int]) { _ = try? bridge.call("agents", ["x": xids], timeout: 3) }
     var generation: Int { bridge.generation }
 
     /// Moves the tab into a new background window of its own. false when the extension predates the op.
-    func moveToWindow(_ tab: TabRef, xid: Int?) throws -> Bool {
+    func moveToWindow(_ tab: TabRef, xid: Int?, popup: Bool = false) throws -> Bool {
         do {
-            let r = try bridge.call("movewin", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 8)
+            let r = try bridge.call("movewin", at(tab, Expect(count: -1, url: nil, xid: xid)).merging(popup ? ["pop": true] : [:]) { $1 }, timeout: 8)
             if r["stale"] != nil { throw ToolError("The tab moved while brave was moving it; run `brave tabs` and retry.") }
             return true
         } catch let e as ToolError where e.msg.hasPrefix("unknown op") {

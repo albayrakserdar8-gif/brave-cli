@@ -43,7 +43,7 @@ brave t7 resize 600 844   # → moved t7 to a window of its own · t7 viewport 6
 brave t7 shot --background
 ```
 
-The page sees a narrow desktop Brave: no phone user agent, no touch. Brave's windows are at least 500 px wide; a narrower size comes back as 500 with a note.
+The page sees a narrow desktop Brave: no phone user agent, no touch. Under 500 px wide the tab moves into a popup window (not for private tabs).
 
 ## Cleaning up
 

@@ -36,7 +36,7 @@
 
 ## Screenshots
 
-`shot --background` writes a JPEG and prints its path. Choose a file with `-o file.jpg`. Crop with a ref, `--sel canvas` or `--region x,y,w,h` (viewport px). For a full page use `shot --full --background`. Capture needs the selected tab of a window. If unavailable, prefer `read`, `text` or `pdf`. Dropping the flag can select a tab or raise Brave, so do that only if the user allows it.
+`shot --background` writes a JPEG and prints its path. Choose a file with `-o file.jpg`. Crop with a ref, `--sel canvas` or `--region x,y,w,h` (viewport px). For a full page use `shot --full --background`. A tab that is not showing is captured only with trusted input (`brave status`); the error says so. Then prefer `read`, `text` or `pdf`. Dropping the flag can select a tab or raise Brave, so do that only if the user allows it.
 
 ## Recipe: find something on a site
 

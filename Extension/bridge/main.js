@@ -284,8 +284,28 @@ function logs(a){hookCon();var net=a.kind==='network'||!!a.id,fresh=!net&&M.late
 // dialogs stay Brave's own. Arming reaches child frames by postMessage, and their
 // answered dialogs are reported back to the top frame.
 // The flag survives same-site navigations in the tab, so a dialog during the next load is answered too.
+// Brave runs the timers of a page in a tab that is not showing at most once a second, and no
+// animation frames at all; the tabs brave works in are mostly such tabs. On armed pages a
+// timer set while the page is hidden is kept by the extension's worker instead (relay.js),
+// with the page's own timer behind it should the worker not answer; an animation frame
+// becomes a 50 ms timer. Pages the user browses keep their native timers.
+function fastTimers(){if(M.ft)return;M.ft=1;
+  var st=window.setTimeout,ct=window.clearTimeout,si=window.setInterval,raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame,T={},n=1e9;
+  function ask(id,ms){try{document.dispatchEvent(new CustomEvent('__smcp_tq',{detail:id+','+ms}))}catch(e){}}
+  function fire(id){var t=T[id];if(!t)return;ct(t.nat);
+    if(t.iv){t.nat=st(function(){fire(id)},t.ms+1500);ask(id,t.ms)}else delete T[id];
+    t.f.apply(window,t.a)}
+  function add(f,ms,a,iv){var id=++n;ms=Math.min(Math.max(iv?4:0,+ms||0),0x7fffffff);var t=T[id]={f:f,a:a,iv:iv,ms:ms};
+    t.nat=st(function(){fire(id)},iv?ms+1500:ms);ask(id,ms);return id}
+  function drop(id){var t=T[id];if(!t)return false;ct(t.nat);delete T[id];return true}
+  document.addEventListener('__smcp_tr',function(e){fire(e.detail)});
+  window.setTimeout=function(f,ms){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return st.apply(window,arguments);return add(f,ms,[].slice.call(arguments,2),0)};
+  window.setInterval=function(f,ms){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return si.apply(window,arguments);return add(f,ms,[].slice.call(arguments,2),1)};
+  window.clearTimeout=window.clearInterval=function(id){if(!drop(id))return ct.apply(window,arguments)};
+  if(raf){window.requestAnimationFrame=function(f){if(!(document.hidden||Date.now()<(M.hu||0))||typeof f!=='function')return raf.apply(window,arguments);return add(function(){f(performance.now())},50,[],0)};
+    window.cancelAnimationFrame=function(id){if(!drop(id))return caf.apply(window,arguments)}}}
 M.dlg=[];M.dp=null;M.armed=false;try{M.armed=sessionStorage.getItem('__smcp_armed')==='1'}catch(e){}
-function arm(dp){M.armed=true;hookCon();try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;
+function arm(dp){M.armed=true;hookCon();fastTimers();try{sessionStorage.setItem('__smcp_armed','1')}catch(e){}if(dp!==undefined)M.dp=dp;
   // A prompt's text goes only to same-origin frames; a cross-origin one hears just accept or dismiss.
   for(var i=0;i<frames.length;i++){var f=frames[i],same=false;try{if(f.__smcpM){f.__smcpM.policy(dp);same=true}}catch(e){}
     if(!same)try{f.postMessage({__smcp:'arm',dp:dp==null||dp==='dismiss'||dp==='accept'?dp:'accept'},'*')}catch(e){}}}
@@ -307,6 +327,9 @@ M.opens=[];var wo=window.open;
 if(wo)window.open=function(u){var w=wo.apply(window,arguments);
   if(M.armed&&M.opens.length<20)try{M.opens.push({u:u?new URL(String(u),location.href).href:'about:blank',b:w?0:1})}catch(e){}return w};
 M.popTake=function(){return M.opens.splice(0)};
+// Trusted input makes the page look shown for its length (focus emulation), and Brave slows the
+// timers a handler sets then as soon as it ends: they are kept by the extension too, for 3 s.
+M.hold=function(){M.hu=Date.now()+3000;return 1};
 function ser(v){if(v===undefined)return'undefined';if(v instanceof Element)return el(v);if(typeof v==='function')return String(v).slice(0,200);
   try{var j=JSON.stringify(v,function(k,x){return x instanceof Element?el(x):typeof x==='bigint'?String(x):x});return j===undefined?String(v):j}catch(e){return String(v)}}
 function el(e){return'<'+e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+'> '+JSON.stringify(clip(e.innerText||e.textContent||e.value||'',50))}
@@ -340,5 +363,5 @@ if(AS){var nat=Function.prototype.toString.call(AS),sh=function attachShadow(ini
   try{Object.defineProperty(this,'shadowRoot',{configurable:true,get:function(){return null}});Object.defineProperty(r,'mode',{configurable:true,get:function(){return'closed'}})}catch(e){}
   return r};
   try{Object.defineProperty(sh,'toString',{value:function(){return nat}});Object.defineProperty(Element.prototype,'attachShadow',{value:sh,writable:true,configurable:true,enumerable:true})}catch(e){}}
-hook();if(M.armed)hookCon();booted=1;
+hook();if(M.armed){hookCon();fastTimers()}booted=1;
 })()

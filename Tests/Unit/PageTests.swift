@@ -32,16 +32,15 @@ final class PageTests: XCTestCase {
         m.setMedia({f:{scheme:before?'dark':'light'},t:10000});
         const changed=light()!==before;
         dispatchEvent(new Event('pagehide'));
-        const call=a=>JSON.parse(__smcp.call({h:'',action:'click',token:'one',...a}));
-        const bad=call({op:'axInfo',selector:'textarea'});
-        const button=document.querySelector('button');
-        const info=call({op:'axInfo',selector:'button'});
-        call({op:'axEnd',cancel:true,token:'stale'});
-        const tagged=button.id==='__smcp_axone';
-        button.id='__smcp_axPageOwned';
-        call({op:'axEnd',cancel:true});
-        return [sent===1,rejected,changed,light()===before,!!bad.e,!document.querySelector('textarea').id,
-                !!info.v,tagged,button.id==='__smcp_axPageOwned'];
+        // Trusted input: tin measures and watches, tout reports; an in-page event is not trusted.
+        const call=a=>JSON.parse(__smcp.call({h:'',action:'click',...a}));
+        const info=call({op:'tin',selector:'button'}).v;
+        document.querySelector('button').dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));
+        const seen=call({op:'tout'}).v, again=call({op:'tout'}).v;
+        const field=call({op:'tin',action:'fill',selector:'textarea'}).v;
+        call({op:'tout'});
+        return [sent===1,rejected,changed,light()===before,info.x>0&&info.y>0&&/button/.test(info.d),!info.tx,
+                seen.hit===0,again.nw===1,field.tx===1];
         """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(results as? [Bool], Array(repeating: true, count: 9))
     }

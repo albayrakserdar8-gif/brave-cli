@@ -16,17 +16,17 @@ enum CLI {
         ("links", "[T] links [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
         ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   TSV or --json (whole rows, no --offset)"),
         ("crawl", "T crawl [--next TEXT] [--pages N (5)] [--delay S] [--sel CSS|--rows CSS] [-o FILE]   from this page on: table, next page, repeat"),
-        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--popups] [--os|--background [--ax]]"),
-        ("dblclick", "[T] dblclick R [--answer accept|dismiss|TEXT] [--popups] [--os|--background]"),
-        ("hover", "[T] hover R [--os|--background]"),
+        ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--popups] [--os|--background] [--cdp|--synthetic]"),
+        ("dblclick", "[T] dblclick R [--answer accept|dismiss|TEXT] [--popups] [--os|--background] [--cdp|--synthetic]"),
+        ("hover", "[T] hover R [--os|--background] [--cdp|--synthetic]"),
         ("drag", "[T] drag R --to R2|CSS        drag and drop"),
-        ("fill", "[T] fill R TEXT | fill R=V R2=V2 …  (true/false for checkboxes) [--submit] [--os|--background [--ax]]   --submit: then Enter"),
+        ("fill", "[T] fill R TEXT | fill R=V R2=V2 …  (true/false for checkboxes) [--submit] [--os|--background] [--cdp|--synthetic]   --submit: then Enter"),
         ("check", "[T] check R | uncheck R      set a checkbox or radio (safe to repeat)"),
         ("uncheck", "[T] uncheck R"),
-        ("type", "[T] type [R] TEXT [--submit] [--os|--background]   append key by key; without R into the focused field"),
+        ("type", "[T] type [R] TEXT [--submit] [--os|--background] [--cdp|--synthetic]   append key by key; without R into the focused field"),
         ("select", "[T] select R OPTION | select R TEXT   (option of a <select>; text in a field or editor)"),
-        ("key", "[T] key KEY [R] [--popups] [--os|--background]        Enter, Escape, cmd+a, shift+Tab…"),
-        ("scroll", "[T] scroll [DY] [R] [--os|--background]"),
+        ("key", "[T] key KEY [R] [--popups] [--os|--background] [--cdp|--synthetic]        Enter, Escape, cmd+a, shift+Tab…"),
+        ("scroll", "[T] scroll [DY] [R] [--os|--background] [--cdp|--synthetic]"),
         ("wait", "[T] wait TEXT | --ref R | --sel CSS | --load  [--gone] [--timeout S]"),
         ("upload", "[T] upload R FILE…"),
         ("dialog", "[T] dialog accept|dismiss|TEXT"),
@@ -52,6 +52,7 @@ enum CLI {
         ("downloads", "downloads [--wait] [--timeout S]   recent downloads; --wait until one finishes"),
         ("rate", "rate [SITE [S|off|reset]]    pace page loads per site (S: seconds, e.g. 10 or 8-14; reset ends a hold)"),
         ("status", "status                       daemon and extension state"),
+        ("relaunch", "relaunch                     restart Brave with trusted input on (for the user to run, in a terminal)"),
         ("stop", "stop                         stop the daemon"),
     ]
 
@@ -62,7 +63,8 @@ enum CLI {
         --max N caps output (read/text/links/table 6000, js 4000; 0 = all); -o FILE writes it all.
         Notes such as "… N more chars" go to stderr (merged into stdout: after the data, as "note: …").
         --background on input and shot: never raise Brave, switch tabs or send OS events.
-        --background --ax: Accessibility click or fill in a selected tab of inactive Brave.
+        Input is trusted (real mouse and keys, sent to the tab where it is) when `brave status` says so,
+        else in-page events. --cdp: fail unless trusted (also on scroll, drag). --synthetic: in-page events.
         --json (any verb): one JSON object on stdout (ok, kind, tab, url, text or rows, notes), nothing on stderr.
 
         """ + verbs.filter { !["uncheck"].contains($0.name) }.map { "  brave " + $0.usage }.joined(separator: "\n")
@@ -76,7 +78,7 @@ enum CLI {
         "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
-        "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--ax": "ax", "--gone": "gone",
+        "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--cdp": "cdp", "--synthetic": "synthetic", "--gone": "gone",
         "--private": "private", "--net": "net", "--errors": "errors", "--warn": "warn",
         "--new": "new", "--clear": "clear", "--right": "right", "--id-only": "idonly", "--wait": "wait",
         "--load": "load", "--window": "window", "--agents": "agents", "--hide": "hide", "--submit": "submit", "--block": "block", "--doc": "doc", "--global": "global", "--list": "list", "--stop": "stop",
@@ -86,7 +88,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -99,11 +101,12 @@ enum CLI {
         for verb in ["click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll", "check", "uncheck", "select", "upload", "drop", "dialog", "shot"] {
             options[verb]?.insert("background")
         }
-        options["click"]?.insert("ax")
-        options["fill"]?.insert("ax")
+        for verb in ["click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll"] {
+            options[verb]?.formUnion(["cdp", "synthetic"])
+        }
         return options
     }()
-    private static let global: Set = ["tabs", "open", "status", "stop", "help", "downloads", "rate"]
+    private static let global: Set = ["tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate"]
 
     static func isRef(_ s: String) -> Bool { s.wholeMatch(of: #/(f\d+)?e\d+/#) != nil }
     static func isTab(_ s: String) -> Bool { s.wholeMatch(of: #/t\d+/#) != nil }
@@ -229,11 +232,13 @@ enum CLI {
             guard !f.contains("os") else { throw bad("--background and --os are mutually exclusive") }
             args["background"] = true
         }
-        if f.contains("ax") {
-            guard f.contains("background"), !f.contains("right"), !f.contains("submit"), o["answer"] == nil, o["xy"] == nil else {
-                throw bad("--ax requires --background and a single click or fill with a ref or --sel")
-            }
-            args["ax"] = true
+        if f.contains("cdp") {
+            guard !f.contains("os"), !f.contains("synthetic") else { throw bad("--cdp, --synthetic and --os are mutually exclusive") }
+            args["cdp"] = true
+        }
+        if f.contains("synthetic") {
+            guard !f.contains("os") else { throw bad("--cdp, --synthetic and --os are mutually exclusive") }
+            args["synthetic"] = true
         }
         if f.contains("os") { args["os"] = true }
         if f.contains("popups") {
@@ -253,6 +258,9 @@ enum CLI {
         case "tabs", "status", "stop":
             try noMore()
             return (verb, args, nil)
+        case "relaunch":
+            try noMore()
+            return ("relaunch", [:], nil)
         case "downloads":
             try noMore()
             if f.contains("wait") { args["wait"] = true }
@@ -518,7 +526,7 @@ enum CLI {
             args["action"] = "drag"
             return ("act", args, nil)
         case "fill" where !pos.isEmpty && pos.allSatisfy({ s in s.firstIndex(of: "=").map { isRef(String(s[..<$0])) } ?? false }):
-            guard !f.contains("ax"), o["ref"] == nil, o["selector"] == nil, o["xy"] == nil else { throw bad("field assignments already specify their targets") }
+            guard o["ref"] == nil, o["selector"] == nil, o["xy"] == nil else { throw bad("field assignments already specify their targets") }
             var fields: [String: String] = [:]
             for p in pos {
                 let eq = p.firstIndex(of: "=")!
