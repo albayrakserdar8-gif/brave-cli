@@ -56,6 +56,7 @@ enum CLI {
         ("close", "T close | close --agents   (--agents: every agent tab not on screen)"),
         ("resize", "[T] resize W H               viewport size of a tab you opened (moves it to its own window first)"),
         ("downloads", "downloads [--wait] [--timeout S]   recent downloads; --wait until one finishes"),
+        ("usage", "usage [--days N]             what the local usage log says: verbs, options, failures, retries, sites (7 days; 0 = all)"),
         ("rate", "rate [SITE [S|off|reset]]    pace page loads per site (S: seconds, e.g. 10 or 8-14; reset ends a hold)"),
         ("status", "status                       daemon and extension state"),
         ("relaunch", "relaunch                     restart Brave with trusted input on (for the user to run, in a terminal)"),
@@ -84,7 +85,7 @@ enum CLI {
         "--offset": "offset", "--xy": "xy", "--to": "to", "--answer": "answer", "--as": "as", "--text": "text", "--timeout": "timeout",
         "--region": "region", "--width": "max_width", "-p": "pattern", "--pattern": "pattern",
         "--id": "id", "--limit": "limit", "-o": "out", "--rows": "rows", "--next": "next", "--pages": "pages",
-        "--samples": "samples", "--interval": "interval", "--threshold": "threshold", "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
+        "--days": "days", "--samples": "samples", "--interval": "interval", "--threshold": "threshold", "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
         "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--cdp": "cdp", "--synthetic": "synthetic", "--gone": "gone",
@@ -97,7 +98,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "diff-shot": ["threshold", "out"], "ax": ["query", "max_chars", "offset", "out"], "metrics": ["samples", "interval", "out"], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "diff-shot": ["threshold", "out"], "ax": ["query", "max_chars", "offset", "out"], "metrics": ["samples", "interval", "out"], "group": [], "ungroup": [], "tabs": [], "usage": ["days"], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -119,7 +120,7 @@ enum CLI {
         return options
     }()
     static let backgroundNoop: Set = ["open", "go", "read", "text", "links", "table", "crawl", "wait", "js", "pdf"]
-    private static let global: Set = ["diff-shot", "tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate"]
+    private static let global: Set = ["diff-shot", "tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate", "usage"]
 
     static func isRef(_ s: String) -> Bool { s.wholeMatch(of: #/(f\d+)?e\d+/#) != nil }
     static func isTab(_ s: String) -> Bool { s.wholeMatch(of: #/t\d+/#) != nil }
@@ -545,6 +546,13 @@ enum CLI {
             if let p = args["pages"] as? Int, p < 1 || p > 100 { throw bad("--pages must be 1-100") }
             try delay()
             return ("crawl", args, o["out"])
+        case "usage":
+            try noMore()
+            if let d = o["days"] {
+                guard let n = Int(d), n >= 0 else { throw bad("--days is a whole number of days, 0 for all") }
+                args["days"] = n
+            }
+            return ("usage", args, nil)
         case "rate":
             guard pos.count <= 2 else { throw bad("rate takes a site and seconds") }
             if let s = pos.first { args["site"] = s }

@@ -173,6 +173,10 @@ Birden fazla Brave profili için her profilde Bridge eklentisinin seçeneklerind
 
 Güvenilir girdi etkinse `ax` üst belgedeki erişilebilirlik rollerini, adları ve durumları verir. İşlem yapılacak ref’ler için `read` kullan. `metrics` DOM düğümü sayısı ve JS bellek kullanımı dahil Chromium sayaçlarının anlık değerlerini döndürür. `brave t3 metrics --samples 10 --interval 500` sayaçları 500 ms arayla 10 kez okur. İşlev başına CPU süresi ölçülmez. Etiketli bağlantı geçici ikinci bir Brave profilinde sınandı.
 
+## Kullanım kaydı
+
+Her komut yerelde `~/.config/brave-cli/usage.jsonl` dosyasına kaydedilir: komut, seçeneklerin adları, çıkış kodu, hata türü ve mesajı, notlar, süre, sitenin alan adı ve komutu kimin çalıştırdığı (Claude Code, opencode, terminal). Seçenek değerleri, yazılan metin, sayfa içeriği ve tam URL'ler hiç yazılmaz; mesajlardaki URL'ler alan adına indirilir. `brave usage` son 7 günü özetler (`--days N`, hepsi için `0`): komutlar ve hataları, süreleri, seçenekler, kullanım hataları, başarısızlıklar, hatadan sonra yeniden denemeler, sık notlar, siteler ve hiç kullanılmayan komutlar. `BRAVE_USAGE=0` kaydı kapatır; test takımları bunu kullanır. Dosya 20 MB'ta döndürülür.
+
 ## Kaynak kullanımı
 
 Tek bir Mac'te ölçüldü:

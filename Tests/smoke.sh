@@ -1,7 +1,7 @@
 #!/bin/bash
 # CLI smoke test: needs no Brave permission. Run from the project root after building.
 BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
-unset BRAVE_OWNER BRAVE_PROFILE
+unset BRAVE_OWNER BRAVE_PROFILE BRAVE_USAGE BRAVE_USAGE_FILE
 export BRAVE_CLI_HOME="/tmp/brave-cli-smoke-$$"
 trap '"$BIN" stop >/dev/null 2>&1; rm -rf "$BRAVE_CLI_HOME"' EXIT
 fail=0
@@ -264,6 +264,23 @@ for args, count in [([],2), (["--continue"],3)]:
     assert len(steps)==count and steps[0]["ok"] and not steps[1]["ok"]
     if count==3: assert steps[2]["ok"] and "error" not in steps[2]
 PYTEST
+# --- usage log: names, never values
+LOG="$BRAVE_CLI_HOME/usage.jsonl"
+"$BIN" t3 type "gizli-metin-123" --badflag >/dev/null 2>&1
+"$BIN" open "https://example.com/p?q=gizli-sorgu" --window --delay x >/dev/null 2>&1
+before=$(wc -l <"$LOG")
+BRAVE_USAGE=0 "$BIN" help >/dev/null
+check "usage log: one JSON object per line" python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$LOG"
+check "usage log: option names and the host, no typed text or URL" python3 - "$LOG" <<'PYTEST'
+import json, sys
+raw=open(sys.argv[1]).read(); es=[json.loads(l) for l in raw.splitlines()]
+assert "gizli" not in raw, "a value reached the log"
+t=[e for e in es if e["v"]=="type"][-1]; assert t["rc"]==2 and t["k"]=="usage" and t["f"]==["--badflag"] and t["tb"]=="t3", t
+o=[e for e in es if e["v"]=="open"][-1]; assert o["h"]=="example.com" and o["f"]==["--window","--delay"], o
+PYTEST
+check "BRAVE_USAGE=0 logs nothing" test "$(wc -l <"$LOG")" = "$before"
+check "usage summarises verbs and usage errors" bash -c 'o=$("$0" usage --days 0); [[ $o == *"## verbs"* && $o == *"## usage errors"* && $o == *"never used:"* ]]' "$BIN"
+check "usage --days needs a number" test "$(code usage --days x)" = 2
 "$BIN" stop >/dev/null 2>&1
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
 exit $fail

@@ -61,6 +61,7 @@ do {
         Out.end(r["ok"] as? Bool == true ? 0 : 1)
     }
     if argv == ["mcp"] { MCP.serve(); exit(0) }
+    UsageLog.begin(argv)
     if argv.first == "batch" {
         Out.json = true
         Out.end(try Batch.run(Array(argv.dropFirst())))

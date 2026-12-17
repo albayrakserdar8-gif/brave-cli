@@ -5,8 +5,10 @@ struct Command {
     let tool: String
     let args: [String: Any]
     let out: String?
+    let argv: [String]
 
     init(_ argv: [String], embedded: Bool = false) throws {
+        self.argv = argv
         (tool, args, out) = try CLI.parse(embedded ? ["--json"] + argv : argv, allowStdin: !embedded)
         if embedded && ["relaunch", "stop", "video"].contains(tool) {
             throw Usage(msg: "\(tool) must run as a separate command")
@@ -23,6 +25,7 @@ struct Command {
         case "pdf": return Pdf.run(args, out: out)
         case "state": return State.run(args)
         case "crawl": return Crawl.run(args, out: out)
+        case "usage": return UsageLog.report(args)
         default: return Client.run(tool, args, out: out)
         }
     }
@@ -40,10 +43,12 @@ struct Batch {
         }
     }
 
-    func execute(keepGoing: Bool = false) -> [[String: Any]] {
+    func execute(keepGoing: Bool = false, via: String = "batch") -> [[String: Any]] {
         var results = [[String: Any]]()
         for step in steps {
+            let t0 = Date()
             let result = Out.capture { step.run() }
+            UsageLog.step(step.argv, via: via, t0: t0, result: result)
             results.append(result)
             if !keepGoing && result["ok"] as? Bool != true { break }
         }

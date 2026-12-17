@@ -55,7 +55,7 @@ struct MCP {
             guard params["name"] as? String == "brave", let args = params["arguments"] as? Object,
                   args.count == 1, let rows = args["steps"] as? [[String]] else { return rpcError(-32602, "Expected brave with steps") }
             do {
-                let replies = try Batch(rows).execute()
+                let replies = try Batch(rows).execute(via: "mcp")
                 result = ["content": [["type": "text", "text": jsonString(replies)]],
                           "isError": replies.contains { $0["ok"] as? Bool != true }]
             } catch let usage as Usage {

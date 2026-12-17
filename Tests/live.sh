@@ -8,6 +8,8 @@ BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.bu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # The real daemon and config: a separate daemon would fight it for the extension connection.
 unset BRAVE_CLI_HOME BRAVE_TAB BRAVE_OWNER
+# Test runs stay out of the user's usage log.
+export BRAVE_USAGE=0
 base=${TMPDIR:-/tmp}
 tmp=$(mktemp -d "${base%/}/brave-live.XXXXXX")
 fail=0 nok=0 nfail=0 nskip=0

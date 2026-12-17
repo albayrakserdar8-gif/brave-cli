@@ -19,6 +19,9 @@ enum Out {
     private static var held: [String] = []
     private static var text: [String] = []
     private static var failure: (msg: String, kind: String, tab: String?)?
+    /// The last failure and the notes of this command, whatever the mode, for `UsageLog`.
+    private static var lastFail: (msg: String, kind: String)?
+    private static var noted: [String] = []
 
     /// A piece of the result, ended with a newline.
     static func data(_ s: String) {
@@ -30,6 +33,7 @@ enum Out {
     /// A note about the result (continuation hint, row count, progress): stderr at once, or after
     /// the data when the streams are merged.
     static func note(_ s: String) {
+        if noted.count < 4 { noted.append(s) }
         if merged || json { held.append(s) } else { err(s) }
     }
 
@@ -43,6 +47,7 @@ enum Out {
     /// callers that read a structured reply. Returns `code` (1 unless given) for the exit status.
     @discardableResult
     static func fail(_ msg: String, code: Int32 = 1, kind: String = "error", tab: String? = nil) -> Int32 {
+        lastFail = (msg, kind)
         if json { failure = (msg, kind, tab) } else { err(msg) }
         return code
     }
@@ -50,13 +55,15 @@ enum Out {
     /// Commands run serially on the client thread. Scope all output, including errors,
     /// to one command so neither batch steps nor successive MCP messages share fields.
     static func capture(_ body: () -> Int32) -> [String: Any] {
-        let previous = (json, fields, held, text, failure)
-        defer { (json, fields, held, text, failure) = previous }
+        let previous = (json, fields, held, text, failure, lastFail, noted)
+        defer { (json, fields, held, text, failure, lastFail, noted) = previous }
         json = true
         fields = [:]
         held = []
         text = []
         failure = nil
+        lastFail = nil
+        noted = []
         return result(body())
     }
 
@@ -77,6 +84,7 @@ enum Out {
 
     /// Ends the command: notes held back go out after the data, then the process exits.
     static func end(_ code: Int32) -> Never {
+        UsageLog.finish(code: code, kind: lastFail?.kind, error: lastFail?.msg, url: fields["url"] as? String, tab: fields["tab"] as? String, notes: noted)
         if json {
             let f = result(code)
             fputs(envelope(f) + "\n", stdout)

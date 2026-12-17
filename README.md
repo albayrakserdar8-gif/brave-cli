@@ -173,6 +173,10 @@ For separate Brave profiles, set a unique label in each Bridge extension’s Opt
 
 With trusted input available, `ax` prints the top document’s accessibility roles, names and states. Use `read` for actionable refs. `metrics` returns a snapshot of Chromium performance counters, including DOM nodes and JS heap bytes. Use `brave t3 metrics --samples 10 --interval 500` for a time series. This samples counters, not per-function CPU time. A named connection was tested with a temporary second Brave profile.
 
+## Usage log
+
+Every command is logged locally in `~/.config/brave-cli/usage.jsonl`: the verb, option names, exit status, error kind and message, notes, duration, the site's host and who ran it (Claude Code, opencode, a terminal). Option values, typed text, page content and full URLs are never written; URLs in messages are cut to their host. `brave usage` summarises the last 7 days (`--days N`, `0` for all): verbs with their failures and durations, options, usage errors, failures, retries after a failure, frequent notes, sites and verbs never used. `BRAVE_USAGE=0` turns logging off; the test suites do. The file is rotated at 20 MB.
+
 ## Resource use
 
 Measured on one Mac:
