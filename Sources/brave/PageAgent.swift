@@ -1039,7 +1039,10 @@ enum PageAgent {
         // A read-only or disabled field is left to the in-page action, which says so.
         if(!e.readOnly&&!e.matches(':disabled')&&(e.tagName==='TEXTAREA'||e.isContentEditable||e.tagName==='INPUT'&&/^(text|search|url|tel|email|password|number|)$/.test((e.getAttribute('type')||'').toLowerCase())))g.tx=1;
         if(e.tagName==='IFRAME'||to.tagName==='IFRAME')g.fr=1;
-        if(t.x<0||t.y<0||t.x>innerWidth||t.y>innerHeight)g.off=1}
+        if(t.x<0||t.y<0||t.x>innerWidth||t.y>innerHeight)g.off=1;
+        // A key needs its target focused, not clicked: a click presses a button, ticks a box and
+        // moves a slider to where it landed (seen: Right on a slider at 0 gave 3).
+        if(A==='key'&&window===top){try{foc(e)}catch(x){}var ae=document.activeElement;if(ae&&ae!==document.body&&inside(e,ae))g.fo=1}}
       S.fx=1;S.f0=null;S.slider=false;
       if(A==='click'||A==='dblclick'||A==='key'||A==='hover'||a.submit){watch(A==='key'||a.submit?null:document.activeElement);S.t0=new Set(lines());S.n0=null;try{S.n0=mcall('ncount')}catch(x){}S.pop='';try{mcall('popTake')}catch(x){}}
       fsnap(a);S.q0=null;try{S.q0=mcall('nn0')}catch(x){}
@@ -1088,7 +1091,7 @@ enum PageAgent {
         // As the in-page key reports: the value after an editing key, the state after cmd+b/i/u in an editor.
         if(ed&&f===w.ae){var fm=f.isContentEditable?fmt(k,ki):'';
           if(all&&cmd&&/a$/i.test(a.key)){r+=' (all selected)';S.fx=1}
-          else if(f.isContentEditable&&cmd&&/a$/i.test(a.key)&&seltext()){r+=seltext();S.fx=1}
+          else if(f.isContentEditable&&(cmd&&/a$/i.test(a.key)||/shift/i.test(a.key))&&seltext()){r+=seltext();S.fx=1}
           else if(fm){r+=fm;S.fx=1}
           else if(/^(Backspace|Delete)$|^.$/.test(k)&&!cmd){r+=fval(f);S.fx=1}}
         o.k=r}

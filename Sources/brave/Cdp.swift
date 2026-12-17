@@ -90,7 +90,10 @@ enum Cdp {
     static func click(_ x: Double, _ y: Double, count: Int = 1, right: Bool = false) -> [Cmd] {
         var out = hover(x, y)
         for c in 1...max(1, count) {
-            out.append(mouse("mousePressed", x, y, button: right ? "right" : "left", buttons: right ? 2 : 1, count: c))
+            var press = mouse("mousePressed", x, y, button: right ? "right" : "left", buttons: right ? 2 : 1, count: c)
+            // The press follows the move by a moment: sent in the same instant it was sometimes dropped.
+            if c == 1 { press["w"] = 40 }
+            out.append(press)
             out.append(mouse("mouseReleased", x, y, button: right ? "right" : "left", count: c))
         }
         return out
@@ -112,6 +115,9 @@ enum Cdp {
             out.append(m)
         }
         out.append(mouse("mouseReleased", toX, toY, button: "left", count: 1))
+        // Libraries finish a drop with an animation, which only runs while the page is rendering:
+        // the hold lasts a little longer (seen: a board's card stayed lifted over its list).
+        out.append(["m": "Page.getLayoutMetrics", "w": 700])
         return out
     }
 
