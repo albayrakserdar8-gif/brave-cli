@@ -39,9 +39,15 @@ final class PageTests: XCTestCase {
         const seen=call({op:'tout'}).v, again=call({op:'tout'}).v;
         const field=call({op:'tin',action:'fill',selector:'textarea'}).v;
         call({op:'tout'});
-        return [sent===1,rejected,changed,light()===before,info.x>0&&info.y>0&&/button/.test(info.d),!info.tx,
+        const date=document.createElement('input');
+        date.type='date';document.body.append(date);
+        let inserts=0, changes=0;
+        document.execCommand=()=>{inserts++;return false};
+        date.onchange=()=>changes++;
+        call({op:'act',action:'fill',selector:'input',text:'2026-12-17'});
+        return [date.value==='2026-12-17',changes===1,inserts===0,sent===1,rejected,changed,light()===before,info.x>0&&info.y>0&&/button/.test(info.d),!info.tx,
                 seen.hit===0,again.nw===1,field.tx===1];
         """, arguments: [:], in: nil, contentWorld: .page)
-        XCTAssertEqual(results as? [Bool], Array(repeating: true, count: 9))
+        XCTAssertEqual(results as? [Bool], Array(repeating: true, count: 12))
     }
 }

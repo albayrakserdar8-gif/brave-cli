@@ -800,6 +800,12 @@ enum PageAgent {
       if(!inp&&!el.isContentEditable)throw new Error(desc(el)+' is not editable');
       if(inp&&(el.readOnly||el.matches(':disabled')))throw new Error('field is readonly or disabled');
       foc(el);
+      // A date control has no text selection. execCommand can still edit the previous
+      // selection (even in a different editor) before falling back to the value setter.
+      if(fill&&inp&&/^(date|datetime-local|month|time|week|range|color)$/.test(el.type)){
+        setv(el,text);
+        if(el.value!==text)throw new Error(desc(el)+' rejected or normalized the value; check the field');
+        return 'filled '+desc(el)+state(el)}
       if(fill){if(inp)el.select();else getSelection().selectAllChildren(el)}
       else if(inp)try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}
       else{var g=getSelection();g.selectAllChildren(el);g.collapseToEnd()}
