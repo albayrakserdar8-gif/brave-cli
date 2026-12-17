@@ -53,6 +53,8 @@ enum CLI {
         ("rate", "rate [SITE [S|off|reset]]    pace page loads per site (S: seconds, e.g. 10 or 8-14; reset ends a hold)"),
         ("status", "status                       daemon and extension state"),
         ("relaunch", "relaunch                     restart Brave with trusted input on (for the user to run, in a terminal)"),
+        ("batch", "batch [--continue]           JSON argv arrays on stdin, one JSON reply, stops on error"),
+        ("mcp", "mcp                          serve the brave tool over stdio"),
         ("stop", "stop                         stop the daemon"),
     ]
 
@@ -115,10 +117,10 @@ enum CLI {
     static func wantsJSON(_ argv: [String]) -> Bool { argv.prefix { $0 != "--" }.contains("--json") }
 
     /// Returns the tool and its arguments; `help` comes back as tool "help" with the text.
-    static func parse(_ argv: [String]) throws -> (tool: String, args: [String: Any], out: String?) {
-        guard wantsJSON(argv) else { return try parseVerb(argv) }
+    static func parse(_ argv: [String], allowStdin: Bool = true) throws -> (tool: String, args: [String: Any], out: String?) {
+        guard wantsJSON(argv) else { return try parseVerb(argv, allowStdin: allowStdin) }
         let cut = argv.firstIndex(of: "--") ?? argv.endIndex
-        var (tool, args, out) = try parseVerb(argv[..<cut].filter { $0 != "--json" } + argv[cut...])
+        var (tool, args, out) = try parseVerb(argv[..<cut].filter { $0 != "--json" } + argv[cut...], allowStdin: allowStdin)
         if tool != "help" { args["json"] = true }
         if tool == "table" {
             guard args["offset"] as? Int ?? 0 == 0 else { throw Usage(msg: "table --json cannot start at a character --offset") }
@@ -129,7 +131,7 @@ enum CLI {
         return (tool, args, out)
     }
 
-    private static func parseVerb(_ argv: [String]) throws -> (tool: String, args: [String: Any], out: String?) {
+    private static func parseVerb(_ argv: [String], allowStdin: Bool) throws -> (tool: String, args: [String: Any], out: String?) {
         var rest = argv
         var tab: String?
         if let f = rest.first, isTab(f) { tab = f; rest.removeFirst() }
@@ -597,6 +599,7 @@ enum CLI {
             if let r = args["ref"] as? String, r.hasPrefix("f") { throw bad("js runs in the top frame; a ref inside a frame cannot be `el`") }
             var code = pos.joined(separator: " ")
             if pos.isEmpty || pos == ["-"] {
+                guard allowStdin else { throw bad("supply inline JS inside batch or MCP") }
                 code = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
             }
             guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw bad("js needs code (or - to read it from stdin)") }

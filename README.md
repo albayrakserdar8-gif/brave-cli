@@ -28,7 +28,15 @@ Good for everyday work on sites you are logged into: reading, searching, filling
 | Platform | macOS 14+ | macOS, Windows, Linux | macOS, Windows, Linux | Anywhere Docker runs |
 | Best for | Everyday tasks on sites you are logged into | Testing, CI, repeatable automation | Agent-driven testing and automation in a separate browser | Private research questions with cited answers |
 
-## Why a CLI instead of MCP
+## CLI and MCP
+
+Run up to 100 commands with one client. Pass JSON arrays of arguments, without shell syntax. The client validates all steps first, then stops on the first error unless you add `--continue`. Completed actions stay in effect.
+
+```sh
+echo '[["t3","fill","--sel","#name","Ada"],["t3","read","--diff"]]' | brave batch
+```
+
+For a trusted local MCP client, use command `brave`, arguments `["mcp"]` and call the `brave` tool with `{"steps":[["help"]]}`. It has the same page, file and session access as the CLI. Supply inline JS. Run video, stop and relaunch separately.
 
 - Output can be filtered and saved in the shell (`| grep`, `| head`, `> page.md`), so long pages need not enter the conversation.
 - Known sequences run in one shell command with `&&`; loops crawl pages without each result reaching the model.

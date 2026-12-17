@@ -55,18 +55,13 @@ do {
         Out.data(r["text"] as? String ?? "")
         Out.end(r["ok"] as? Bool == true ? 0 : 1)
     }
-    Out.json = CLI.wantsJSON(argv)
-    let (tool, args, out) = try CLI.parse(argv)
-    if tool == "help" {
-        Out.data(args["text"] as? String ?? CLI.help)
-        Out.end(0)
+    if argv == ["mcp"] { MCP.serve(); exit(0) }
+    if argv.first == "batch" {
+        Out.json = true
+        Out.end(try Batch.run(Array(argv.dropFirst())))
     }
-    if tool == "relaunch" { Out.end(Cdp.relaunch()) }
-    if tool == "downloads" { Out.end(Downloads.run(args)) }
-    if tool == "pdf" { Out.end(Pdf.run(args, out: out)) }
-    if tool == "state" { Out.end(State.run(args)) }
-    if tool == "crawl" { Out.end(Crawl.run(args, out: out)) }
-    Out.end(Client.run(tool, args, out: out))
+    Out.json = CLI.wantsJSON(argv)
+    Out.end(try Command(argv).run())
 } catch let u as Usage {
     Out.end(Out.fail("brave: " + u.msg, code: 2, kind: "usage"))
 } catch let f as Client.Failure {

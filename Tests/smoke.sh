@@ -250,6 +250,16 @@ out=$("$BIN" t999 crawl 2>&1); rc=$?
 check "merged streams: notes are marked" bash -c '[ "$1" = 1 ] && [[ $2 == "note: brave: page 1: "* ]] || { echo "$2" >&2; false; }' _ "$rc" "$out"
 out=$("$BIN" t999 crawl 2>&1 >/dev/null)
 check "separate streams: notes are not marked" bash -c '[[ $1 == "brave: page 1: "* ]] || { echo "$1" >&2; false; }' _ "$out"
+check "batch stops on failure, --continue keeps subsequent results separate" python3 - "$BIN" <<'PYTEST'
+import json, subprocess, sys
+for args, count in [([],2), (["--continue"],3)]:
+    p=subprocess.run([sys.argv[1],"batch",*args],input=b'[["help","fill"],["t999","read"],["help","click"]]',capture_output=True)
+    reply=json.loads(p.stdout)
+    assert p.returncode==1 and not p.stderr and not reply["ok"]
+    steps=reply["results"]
+    assert len(steps)==count and steps[0]["ok"] and not steps[1]["ok"]
+    if count==3: assert steps[2]["ok"] and "error" not in steps[2]
+PYTEST
 "$BIN" stop >/dev/null 2>&1
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
 exit $fail

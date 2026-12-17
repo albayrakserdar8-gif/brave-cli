@@ -28,7 +28,15 @@ Giriş yaptığın sitelerde günlük işler için uygundur: okuma, arama, form 
 | Platform | macOS 14+ | macOS, Windows, Linux | macOS, Windows, Linux | Docker çalışan her yer |
 | En uygun iş | Giriş yaptığın sitelerde günlük işler | Test, CI, tekrarlanabilir otomasyon | Ayrı bir tarayıcıda ajanla test ve otomasyon | Kaynak gösteren, gizli araştırma soruları |
 
-## Neden MCP yerine CLI
+## CLI ve MCP
+
+Tek istemciyle 100 adıma kadar komut çalıştırabilirsin. Argümanları JSON dizileri olarak ver. İstemci önce tüm adımları doğrular. İlk hatada durur, `--continue` ile devam eder. Tamamlanan işlemler geri alınmaz.
+
+```sh
+echo '[["t3","fill","--sel","#name","Ada"],["t3","read","--diff"]]' | brave batch
+```
+
+Güvendiğin yerel MCP istemcisinde komut olarak `brave`, argüman olarak `["mcp"]` kullan. `brave` aracını `{"steps":[["help"]]}` ile çağır. CLI ile aynı sayfa, dosya ve oturum erişimine sahiptir. JS kodunu doğrudan ver. Video, stop ve relaunch komutlarını ayrı çalıştır.
 
 - Çıktı kabukta süzülüp kaydedilebilir (`| grep`, `| head`, `> sayfa.md`); uzun sayfaların konuşmaya girmesi gerekmez.
 - Bilinen adımlar `&&` ile tek komutta çalışır; döngüler her sonucu modele göstermeden sayfaları tarar.

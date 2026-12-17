@@ -47,20 +47,38 @@ enum Out {
         return code
     }
 
+    /// Commands run serially on the client thread. Scope all output, including errors,
+    /// to one command so neither batch steps nor successive MCP messages share fields.
+    static func capture(_ body: () -> Int32) -> [String: Any] {
+        let previous = (json, fields, held, text, failure)
+        defer { (json, fields, held, text, failure) = previous }
+        json = true
+        fields = [:]
+        held = []
+        text = []
+        failure = nil
+        return result(body())
+    }
+
+    private static func result(_ code: Int32) -> [String: Any] {
+        var f = fields
+        if let x = failure ?? (code != 0 ? (held.last ?? "failed", "error", nil) : nil) {
+            f["ok"] = false
+            f["kind"] = x.kind
+            f["error"] = x.msg
+            if let t = x.tab { f["tab"] = t }
+        } else {
+            f["ok"] = true
+        }
+        if f["text"] == nil, !text.isEmpty { f["text"] = text.joined(separator: "\n") }
+        f["notes"] = held
+        return f
+    }
+
     /// Ends the command: notes held back go out after the data, then the process exits.
     static func end(_ code: Int32) -> Never {
         if json {
-            var f = fields
-            if let x = failure ?? (code != 0 ? (held.last ?? "failed", "error", nil) : nil) {
-                f["ok"] = false
-                f["kind"] = x.kind
-                f["error"] = x.msg
-                if let t = x.tab { f["tab"] = t }
-            } else {
-                f["ok"] = true
-            }
-            if f["text"] == nil, !text.isEmpty { f["text"] = text.joined(separator: "\n") }
-            f["notes"] = held
+            let f = result(code)
             fputs(envelope(f) + "\n", stdout)
             fflush(stdout)
             exit(code)

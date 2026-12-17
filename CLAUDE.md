@@ -177,3 +177,7 @@ Local only: no GitHub remote. `upstream` is the safari-cli checkout this was for
 ### Structured form controls
 
 In PageAgent.edit, date/time, month, week, range and color fills use the native value setter and input/change events. Never call document.execCommand for them. A stale selection can still be in the preceding text field or contenteditable and receive a second copy of a date. Verify values in the whole form, not just the field named in the result. PageTests spies on execCommand for this path.
+
+### Shared command execution
+
+Command in Commands.swift is the public CLI dispatcher. Batch and MCP reuse CLI.parse and the same client functions, including pacing and JSON table output. Only main.swift handles process entry points. Embedded commands must never read protocol stdin or exit. Use Out.capture only serially. It scopes errors, fields and notes to a single command. Batch takes 1–100 argv arrays, validates the entire plan, then runs steps in order with no rollback or daemon lock between steps. Use explicit tabs. The default stops on failure. MCP.swift serves one local stdio tool, brave({steps}), with the same privileges as the CLI. Only use trusted clients. Tests/Unit/CommandTests.swift covers parsing, output isolation and JSON-RPC. Smoke tests cover partial failures.
