@@ -72,6 +72,9 @@ chrome.webRequest.onBeforeRedirect.addListener((d) => {
   }
 }, { urls: ['<all_urls>'] });
 const authed = new Set();
+// The daemon refuses a copy of the extension with another protocol (Bridge.protocolVersion), so
+// neither side keeps fallbacks for older ops. Bump both together when an op or reply changes.
+const PROTOCOL = 3;
 function done(d, st) {
   if (d.tabId < 0) return;
   if (d.type === 'main_frame' && d.frameId === 0) status.set(d.tabId, st);
@@ -262,7 +265,7 @@ const ops = {
     for (const w of wins) for (const t of w.tabs.sort((a, b) => a.index - b.index)) {
       out.push({ id: t.id, w: w.id, i: t.index + 1, cur: t.active, ...(w.incognito ? { p: 1 } : {}), title: t.title || '', url: t.url || t.pendingUrl || '' });
     }
-    return { ok: out, v: 2 }; // v 2: tab ops check the tab id `x`
+    return { ok: out };
   },
   async run(m) {
     const t = await tabAt(m);
@@ -542,7 +545,7 @@ function connect(port) {
         if (!(await getToken())) { ws.close(); return; }
         const mine = nonce();
         st.expect = await hmac('srv:' + scope + mine);
-        ws.send(JSON.stringify({ auth: await hmac('ext:' + scope + m.n), n: mine }));
+        ws.send(JSON.stringify({ auth: await hmac('ext:' + scope + m.n), n: mine, p: PROTOCOL }));
       } else if (m.auth && st.expect) {
         if (m.auth === st.expect) { st.ok = true; authed.add(ws); }
         else { token = null; ws.close(); }

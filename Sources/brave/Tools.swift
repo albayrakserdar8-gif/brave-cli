@@ -186,7 +186,6 @@ final class Tools {
     func call(_ name: String, _ a: [String: Any]) throws -> [Content] {
         dialogs = []
         callTab = nil
-        relisted = false
         navigated = false
         download = false
         seenURL = []
@@ -509,8 +508,6 @@ final class Tools {
 
     var statePath: String { Paths.dir + "/tabs.json" }
 
-    /// Set once this command has re-read Brave's tabs.
-    var relisted = false
 
     /// Refs like f12e5 point into child frame 12. Strips the frame from `ref` (or from the
     /// keys of `fields`) so the frame's own agent understands it, and returns the frame.

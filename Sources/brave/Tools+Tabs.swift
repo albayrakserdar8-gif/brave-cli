@@ -131,7 +131,7 @@ extension Tools {
 
     // The extension can fall back to a normal window. Never give that fallback the URL.
     func popup(_ source: Tab, _ link: String) -> Int? {
-        guard Self.allowedPopup(link), ext.checksXid,
+        guard Self.allowedPopup(link),
               let p = try? brave.newTab(in: source.pos.wid, url: ""), let xid = p.xid else { return nil }
         let expected = Expect(count: -1, url: nil, xid: xid)
         guard p.ref.wid == source.pos.wid, let list = try? brave.listTabs(),
@@ -266,8 +266,7 @@ extension Tools {
                 throw ToolError("Bad tab id \(s); use an id from `brave tabs`, like t3.")
             }
             callTab = id
-            if tabs[id]?.xid == nil { try sync(); relisted = true }  // unknown, or unconfirmed since a reconnect
-            else { try relistOnce() }
+            if tabs[id]?.xid == nil { try sync() }  // unknown, or unconfirmed since a reconnect
             guard tabs[id] != nil else {
                 // Never let later calls without a tab fall back to the user's visible tab instead.
                 if current == nil { defaultLost = true }
@@ -290,7 +289,7 @@ extension Tools {
         if let c = current {
             guard owners.permits(c) else { throw ToolError("Tab belongs to another owner", kind: "owner") }
             callTab = c
-            if tabs[c] != nil, tabs[c]?.xid == nil { try sync(); relisted = true } else { try relistOnce() }
+            if tabs[c] != nil, tabs[c]?.xid == nil { try sync() }
             guard tabs[c] != nil else { throw gone(c) }
             return c
         }
@@ -306,14 +305,6 @@ extension Tools {
         Expect(count: counts[t.pos.wid] ?? -1, url: url ? t.url : nil, xid: t.xid)
     }
 
-    /// An extension without the tab-id check acts on whatever is at the position, so positions
-    /// are re-read once per command. This only narrows the window to milliseconds.
-    func relistOnce() throws {
-        guard !ext.checksXid, !relisted else { return }
-        relisted = true
-        try sync(seen: false)
-    }
-
     /// The tab as it is now. Reading `brave` first lets a reconnect (which re-syncs) happen
     /// before the position is taken; a tab still unconfirmed after one is re-matched first.
     func live(_ id: Int) throws -> Tab {
@@ -327,7 +318,6 @@ extension Tools {
     /// in which case positions are re-read and the call retried.
     func guardedOp(_ id: Int, _ op: (TabRef, Expect) throws -> Bool) throws {
         for _ in 0..<3 {
-            if !ext.checksXid { try sync(seen: false) }
             let t = try live(id)
             if try op(t.pos, expect(t)) { return }
             try sync()

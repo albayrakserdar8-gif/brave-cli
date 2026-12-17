@@ -24,9 +24,7 @@ extension Tools {
                                 : "a private tab cannot be made narrower than 500 px (that needs a window of another kind, and Brave does not move private tabs)")
             }
             let cur = try live(id), before = cur.pos.wid
-            guard try brave.moveToWindow(cur.pos, xid: cur.xid, popup: narrow) else {
-                throw ToolError("The Brave CLI Bridge extension is out of date and cannot move tabs; update it with `make install`, or use `brave open URL --window`.")
-            }
+            try brave.moveToWindow(cur.pos, xid: cur.xid, popup: narrow)
             try sync()
             guard let now = tabs[id] else { throw gone(id) }
             t = now
@@ -60,9 +58,7 @@ extension Tools {
                   !tabs.values.contains(where: { $0.pos.wid == t.pos.wid && $0.id != id }) else {
                 throw ToolError("The window changed before resize.")
             }
-            guard try brave.resize(t.pos.wid, xid: t.xid, width: w + v[0] - v[2], height: h + v[1] - v[3]) else {
-                throw ToolError("The Brave CLI Bridge extension is out of date and cannot resize; update it with `make install`.")
-            }
+            try brave.resize(t.pos.wid, xid: t.xid, width: w + v[0] - v[2], height: h + v[1] - v[3])
             usleep(200_000)
             v = try settled()
         }

@@ -264,6 +264,7 @@ for args, count in [([],2), (["--continue"],3)]:
     assert len(steps)==count and steps[0]["ok"] and not steps[1]["ok"]
     if count==3: assert steps[2]["ok"] and "error" not in steps[2]
 PYTEST
+check "extension and daemon speak the same protocol" bash -c '[ "$(grep -o "^const PROTOCOL = [0-9]*" "$0/Extension/bridge/background.js" | grep -o "[0-9]*$")" = "$(grep -o "static let protocolVersion = [0-9]*" "$0/Sources/brave/Bridge.swift" | grep -o "[0-9]*$")" ]' "$(cd "$(dirname "$0")/.." && pwd)"
 # --- usage log: names, never values
 LOG="$BRAVE_CLI_HOME/usage.jsonl"
 "$BIN" t3 type "gizli-metin-123" --badflag >/dev/null 2>&1

@@ -148,7 +148,6 @@ extension Tools {
         do {
             _ = try bridge.call("rules", ["rules": networkRules()])
         } catch let e as ToolError {
-            if e.msg.hasPrefix("unknown op") { throw ToolError("The Brave CLI Bridge extension is out of date; update it with `make install`.") }
             if let m = e.msg.firstMatch(of: #/The header `([^`]+)` is not recognized/#) {
                 throw ToolError("Brave lets extensions change only standard headers, and \(m.1) is not one (custom X- headers are refused)")
             }

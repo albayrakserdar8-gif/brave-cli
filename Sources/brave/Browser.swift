@@ -32,7 +32,7 @@ struct Expect {
     var count: Int
     /// URL of the tab; nil skips the check (used while a navigation is in flight).
     var url: String?
-    /// Brave's id of the tab; nil skips the check. An extension from before this check ignores it.
+    /// Brave's id of the tab; nil skips the check.
     var xid: Int? = nil
 }
 
@@ -61,13 +61,8 @@ final class ExtBrowser {
         return m
     }
 
-    /// The extension refuses a tab op whose position no longer holds tab id `x` (`v: 2` in its
-    /// `tabs` reply). False until the first list, and with an extension from before the check.
-    private(set) var checksXid = false
-
     func listTabs() throws -> [TabInfo] {
         let r = try bridge.call("tabs")
-        checksXid = (r["v"] as? Int ?? 0) >= 2
         return (r["ok"] as? [[String: Any]] ?? []).compactMap { t in
             guard let w = t["w"] as? Int, let i = t["i"] as? Int else { return nil }
             return TabInfo(ref: TabRef(w, i), current: t["cur"] as? Bool ?? false, title: t["title"] as? String ?? "", url: t["url"] as? String ?? "", xid: t["id"] as? Int, priv: t["p"] != nil)
@@ -116,7 +111,7 @@ final class ExtBrowser {
         (try? bridge.call("reqs", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? [String]
     }
 
-    /// Downloads Brave started from this tab's top-level loads so far; nil when the extension predates the op.
+    /// Downloads Brave started from this tab's top-level loads so far; nil when the extension did not answer.
     func downloads(_ tab: TabRef, xid: Int?) -> Int? {
         (try? bridge.call("dls", at(tab, Expect(count: -1, url: nil, xid: xid)), timeout: 3))?["ok"] as? Int
     }
@@ -150,24 +145,16 @@ final class ExtBrowser {
 
     /// Replaces the tab's network rules (`brave route`). False: the tab moved (re-sync and retry).
     func rules(_ tab: TabRef, _ e: Expect, _ list: [[String: Any]]) throws -> Bool {
-        do {
-            return try bridge.call("rules", at(tab, e).merging(["rules": list]) { $1 })["stale"] == nil
-        } catch let e as ToolError where e.msg.hasPrefix("unknown op") {
-            throw ToolError("The Brave CLI Bridge extension is out of date; update it with `make install`.")
-        }
+        try bridge.call("rules", at(tab, e).merging(["rules": list]) { $1 })["stale"] == nil
     }
 
     /// The extension's `cookies` op on the tab's site; the reply has `ok`, `stale` (tab moved) or `no` (no cookie API).
     func cookies(_ tab: TabRef, _ e: Expect, _ m: [String: Any]) throws -> [String: Any] {
-        do {
-            return try bridge.call("cookies", at(tab, e).merging(m) { $1 })
-        } catch let e as ToolError where e.msg.hasPrefix("unknown op") {
-            return ["no": 1]
-        }
+        try bridge.call("cookies", at(tab, e).merging(m) { $1 })
     }
 
     /// Tabs Brave created after counter `after` (nil: none, just the counter), and the counter now.
-    /// `opener` is -1 when Brave does not say. nil when the extension predates the op.
+    /// `opener` is -1 when Brave does not say. nil when the extension did not answer.
     func born(after: Int?) -> (list: [(xid: Int, wid: Int, opener: Int, url: String)], n: Int)? {
         guard let r = try? bridge.call("born", ["after": after ?? Int(Int32.max)], timeout: 3), let n = r["n"] as? Int else { return nil }
         let list = (r["ok"] as? [[String: Any]] ?? []).compactMap { b -> (Int, Int, Int, String)? in
@@ -210,25 +197,15 @@ final class ExtBrowser {
     func agents(_ xids: [Int]) { _ = try? bridge.call("agents", ["x": xids], timeout: 3) }
     var generation: Int { bridge.generation }
 
-    /// Moves the tab into a new background window of its own. false when the extension predates the op.
-    func moveToWindow(_ tab: TabRef, xid: Int?, popup: Bool = false) throws -> Bool {
-        do {
-            let r = try bridge.call("movewin", at(tab, Expect(count: -1, url: nil, xid: xid)).merging(popup ? ["pop": true] : [:]) { $1 }, timeout: 8)
-            if r["stale"] != nil { throw ToolError("The tab moved while brave was moving it; run `brave tabs` and retry.") }
-            return true
-        } catch let e as ToolError where e.msg.hasPrefix("unknown op") {
-            return false
-        }
+    /// Moves the tab into a new background window of its own.
+    func moveToWindow(_ tab: TabRef, xid: Int?, popup: Bool = false) throws {
+        let r = try bridge.call("movewin", at(tab, Expect(count: -1, url: nil, xid: xid)).merging(popup ? ["pop": true] : [:]) { $1 }, timeout: 8)
+        if r["stale"] != nil { throw ToolError("The tab moved while brave was moving it; run `brave tabs` and retry.") }
     }
 
-    func resize(_ wid: Int, xid: Int?, width: Int, height: Int) throws -> Bool {
-        do {
-            guard let xid else { throw ToolError("No Brave tab id for resize.") }
-            _ = try bridge.call("resize", ["w": wid, "x": xid, "width": width, "height": height])
-            return true
-        } catch let e as ToolError where e.msg.hasPrefix("unknown op") {
-            return false
-        }
+    func resize(_ wid: Int, xid: Int?, width: Int, height: Int) throws {
+        guard let xid else { throw ToolError("No Brave tab id for resize.") }
+        _ = try bridge.call("resize", ["w": wid, "x": xid, "width": width, "height": height])
     }
 
     func capture(_ wid: Int) -> Data? {

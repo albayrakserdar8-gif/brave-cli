@@ -54,8 +54,15 @@ final class Bridge {
         return false
     }
 
+    /// Bump together with `PROTOCOL` in background.js whenever an op or a reply changes.
+    static let protocolVersion = 3
+    /// Set when the last extension that tried to connect spoke another protocol.
+    private var outdated: String?
+    private var askedReload = false
+
     /// Why the extension is not connected, for errors and `brave status`.
     var downReason: String {
+        if let o = outdated { return o }
         if port == 0 { return "ports \(Bridge.ports.lowerBound)-\(Bridge.ports.upperBound) are all in use (stop other brave-cli daemons)" }
         if NSRunningApplication.runningApplications(withBundleIdentifier: "com.brave.Browser").isEmpty { return "Brave is not running" }
         return "load it once at brave://extensions (Developer mode on, Load unpacked: the Extension/bridge folder of brave-cli), turn on Allow User Scripts in its Details, and run `make install`, which registers the native host that hands it the token"
@@ -158,6 +165,23 @@ final class Bridge {
                         c.cancel()
                         return
                     }
+                    // An extension of another protocol is refused, so no op needs a fallback for it.
+                    // It is asked once per daemon to reload itself from its folder, which after
+                    // `make install` holds the matching files; a copy loaded from elsewhere stays refused.
+                    guard m["p"] as? Int == Self.protocolVersion else {
+                        let p = (m["p"] as? Int).map(String.init) ?? "1-2"
+                        self.outdated = "the Brave CLI Bridge extension in Brave speaks protocol \(p), this brave needs \(Self.protocolVersion): run `make install` (it reloads the extension), or reload it at brave://extensions"
+                        log("refused extension: protocol \(p), want \(Self.protocolVersion)")
+                        if !self.askedReload {
+                            self.askedReload = true
+                            self.send(c, ["auth": self.hmac(Self.proof("srv", theirs))])
+                            self.send(c, ["id": 0, "op": "reload"])
+                            log("asked the outdated extension to reload")
+                        }
+                        self.q.asyncAfter(deadline: .now() + 1) { c.cancel() }
+                        return
+                    }
+                    self.outdated = nil
                     ok = true
                     if self.conns.isEmpty { log("extension connected on port \(self.port)"); self.gen += 1 }
                     self.conns.append(c)
