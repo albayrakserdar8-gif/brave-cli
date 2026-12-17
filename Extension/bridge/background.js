@@ -251,6 +251,7 @@ const ops = {
     const ax = m.kind === 'ax';
     const r = await ops.cdp({...m, cmds: [{m: ax ? 'Accessibility.getFullAXTree' : 'Performance.getMetrics'}], ms: false}, port);
     if (r.stale) return r;
+    if (r.noattach) throw new Error(r.noattach);
     if (r.fail) throw new Error(r.fail);
     if (ax) return {ok: axText(r.ok[0].nodes, m)};
     const metrics = r.ok[0].metrics;
@@ -439,7 +440,10 @@ const ops = {
     let d = dbg.get(t.id);
     const was = dbgGone.get(t.id);
     if (!d) {
-      await chrome.debugger.attach({ tabId: t.id }, '1.3');
+      // Brave refuses to attach while another extension's frame is in the page (seen: Proton
+      // Pass's, added to a page with a form once the tab shows). The daemon falls back to the page.
+      try { await chrome.debugger.attach({ tabId: t.id }, '1.3'); }
+      catch (e) { return { noattach: String((e && e.message) || e) }; }
       d = { port };
       dbg.set(t.id, d);
       dbgGone.delete(t.id);

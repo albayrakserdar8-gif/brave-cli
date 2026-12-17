@@ -199,10 +199,15 @@ extension Tools {
             return try back("\(action) has no --cdp mode; drop --cdp")
         }
         var fail: String?
-        try guardedOp(id) { pos, e in
-            guard let r = try brave.cdp(pos, e, Cdp.held(cmds)) else { return false }
-            fail = r.fail
-            return true
+        do {
+            try guardedOp(id) { pos, e in
+                guard let r = try brave.cdp(pos, e, Cdp.held(cmds)) else { return false }
+                fail = r.fail
+                return true
+            }
+        } catch let e as CdpRefused {
+            verifiedURL = verified
+            return try back("--cdp: Brave refused the debugger for this tab (\(e.why)); another extension's frame in the page, often a password manager's, does that. Drop --cdp.")
         }
         verifiedURL = verified
         if let fail {
