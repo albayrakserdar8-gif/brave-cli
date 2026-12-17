@@ -118,7 +118,7 @@ Her adımda önce hatayı gösteren test, ardından düzeltme ve aynı testin ba
 
 3. `Tests/live.sh` içinde video testini ayrı `LIVE_VIDEO=1` seçeneğiyle de çalıştır. Mevcut `LIVE_INTRUSIVE=1` kapsamını koru. Yalnız testin başlattığı kaydı durdur. Başlangıç başarısızsa global stop çalıştırma. Mevcut kullanıcı kaydı varsa testi atla. Temizlik yalnız testin oluşturduğu dosya ve sekmelerle sınırlı olsun.
 4. `LIVE_AX=1 make test-live` için Safari etkin olmadan, test sekmesi seçiliyken aynı Space'te pozitif denemeyi yap. Başka Space ve küçültülmüş pencereyi ayrı negatif denemeler olarak çalıştır. Mevcut betikteki `skip` başarılı AX doğrulaması sayılmasın. `LIVE_VIDEO=1` seçeneği eklendikten sonra ekran kaydı izniyle video akışını ayrı çalıştır.
-5. macOS 14 ve geliştirme makinesindeki sürümde sonuçları kaydet. Sürümlerden biri denenemediyse raporda açık bırak. `CLI.swift` yardımı, README ve README.tr, CLAUDE.md ve skill içindeki `forms-and-input.md` ile `storage-and-files.md` aynı davranışı anlatsın.
+5. macOS 14 ve geliştirme makinesindeki sürümde sonuçları kaydet. Sürümlerden biri denenemediyse raporda açık bırak. `CLI.swift` yardımı, README ve README.tr, AGENTS.md ve skill içindeki `forms-and-input.md` ile `storage-and-files.md` aynı davranışı anlatsın.
 
 **Bitiş koşulu** — P0 ve P1 senaryolarının pozitif ve negatif sonuçları, atlanan testler, ölçülen süreler ve kalan platform sınırları ayrı raporlanır. Başka masaüstünde kayıt, Safari'yi otomatik öne getirme ve aksiyon etiketli video bu düzeltmelerin kapsamına girmez.
 

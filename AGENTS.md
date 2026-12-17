@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents (Claude Code, opencode, Codex) when working with code in this repository. Claude Code reads it natively (v2.1.277+) as long as there is no CLAUDE.md; do not add one, keep everything here.
 
 ## What this is
 
@@ -175,9 +175,9 @@ Trusted input (`Cdp.swift`, `Tools.cdpAct`, extension op `cdp`) replaced `--back
 Standing instructions from the owner (December 2026):
 
 - Keep this file current. Whenever behaviour, architecture, a measured browser fact or a limit changes, update the matching section here in the same piece of work, not later.
-- Commit locally as you go. After each coherent, tested change (`make test` passing; `make test-live` when `PageAgent.swift`, `Tools.swift`, `Cdp.swift` or the extension changed) make a local commit on the current branch without being asked. Never push: there is no remote to push to.
+- Commit locally as you go. After each coherent, tested change (`make test` passing; `make test-live` when `PageAgent.swift`, `Tools.swift`, `Cdp.swift` or the extension changed) make a local commit on the current branch without being asked. Push only when the owner asks.
 
-Local only: no GitHub remote. `upstream` is the safari-cli checkout this was forked from (push disabled), on branch `brave`. Keep the "Limits" / "Sınırlar" and "Testing status" / "Sınanma durumu" sections of both READMEs honest when behaviour changes.
+GitHub remote `origin`: https://github.com/albayrakserdar8-gif/brave-cli (public; default branch `brave`). `upstream` is the safari-cli checkout this was forked from (push disabled), on branch `brave`. Keep the "Limits" / "Sınırlar" and "Testing status" / "Sınanma durumu" sections of both READMEs honest when behaviour changes.
 
 ## Design constraints
 

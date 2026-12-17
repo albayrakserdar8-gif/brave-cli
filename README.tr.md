@@ -1,6 +1,6 @@
 # brave-cli
 
-[English](README.md)
+[English](README.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 
 Kod ajanlarının (Claude Code, opencode, kabuğu olan herhangi bir ajan) senin açık Brave'ini, açık oturumlarınla kullanmasını sağlayan bir `brave` komutu. Tek bir Swift ikili dosyası, bağımlılığı yok. safari-cli'den çatallandı; o da [safari-mcp](https://github.com/sadopc/safari-mcp)'den çatallanmıştı: aynı motor ve komutlar, Safari yerine Brave için.
 
@@ -52,7 +52,7 @@ Güvendiğin yerel MCP istemcisinde komut olarak `brave`, argüman olarak `["mcp
 macOS 14 ya da üstü, Command Line Tools ve Brave gerekir. Xcode gerekmez.
 
 ```bash
-git clone <bu depo> brave-cli
+git clone https://github.com/albayrakserdar8-gif/brave-cli.git brave-cli
 cd brave-cli && make install
 ```
 

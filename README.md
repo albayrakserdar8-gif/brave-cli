@@ -1,6 +1,6 @@
 # brave-cli
 
-[Türkçe](README.tr.md)
+[Türkçe](README.tr.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 
 A `brave` command that lets coding agents (Claude Code, opencode, anything with a shell) drive your real Brave, with your logged-in sessions. One Swift binary, no dependencies. Forked from safari-cli, which was forked from [safari-mcp](https://github.com/sadopc/safari-mcp): same engine and commands, for Brave instead of Safari.
 
@@ -52,7 +52,7 @@ For a trusted local MCP client, use command `brave`, arguments `["mcp"]` and cal
 Needs macOS 14 or later, the Command Line Tools and Brave. Xcode is not needed.
 
 ```bash
-git clone <this repository> brave-cli
+git clone https://github.com/albayrakserdar8-gif/brave-cli.git brave-cli
 cd brave-cli && make install
 ```
 
