@@ -148,6 +148,10 @@ How it behaves:
 - **Bot checks.** `open`, `go` and `wait --load` recognise check pages (Cloudflare "Just a moment…", PerimeterX, captchas) and wait up to 20 s for them to pass by themselves; the result then describes the real page. A check that stays is an error naming the tab, so you can show it and solve it, then `wait --load`. A block page (Cloudflare's "Sorry, you have been blocked", "Access denied" with HTTP 403) is not a check: `go`, `open`, `wait --load`, and a `click` or `js` that loads one, fail at once with `blocked`, and further loads and reloads of that site are refused for 15 minutes (`brave rate SITE reset` ends that; back and forward still work). brave does not try to get around blocks: no fingerprint changes, no retries.
 - **Pacing.** `brave rate SITE 8-14` (or `go --delay 8-14`) spaces page loads on a site. The daemon hands out time slots and the command waits for its own, so several agents on one site queue up and the daemon stays free. A site without a rule gets 2-4 s between loads (the first load goes at once; `localhost` and `127.*` are exempt, `--delay 0` skips it). A bot check or a 429/503 answer slows the site down for the session (4-8 s without a rule, else double).
 
+### Screenshot comparison
+
+`brave diff-shot before.jpg after.jpg --threshold 10 -o changes.png` compares two same-sized local images. A pixel changes if any 8-bit channel differs by more than the threshold (default 0). The result includes the count, fraction and bounding box `[x,y,width,height]` from the top left. The optional red mask must be a new file. Differences are data, so a successful comparison exits 0.
+
 ### Parallel agents and profiles
 
 ```sh

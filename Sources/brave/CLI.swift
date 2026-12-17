@@ -35,6 +35,7 @@ enum CLI {
         ("upload", "[T] upload R FILE…"),
         ("dialog", "[T] dialog accept|dismiss|TEXT"),
         ("js", "[T] js CODE|- [R] [--max N] [-o FILE]   async function body; bare expression ok; R is `el`"),
+        ("diff-shot", "diff-shot BEFORE AFTER [--threshold 0..255] [-o NEW.png]   changed pixels and bounding box"),
         ("shot", "[T] shot [R|--sel CSS|--full] [--region x,y,w,h] [--width N] [-o FILE]   [--background]   JPEG → path; --full: whole page"),
         ("logs", "[T] logs [--net] [--errors|--warn] [--new] [-p PAT] [--id nN] [--limit N] [--clear]"),
         ("locator", "[T] locator R                 a CSS selector for R that lasts across page loads (--sel)"),
@@ -82,7 +83,7 @@ enum CLI {
         "--offset": "offset", "--xy": "xy", "--to": "to", "--answer": "answer", "--as": "as", "--text": "text", "--timeout": "timeout",
         "--region": "region", "--width": "max_width", "-p": "pattern", "--pattern": "pattern",
         "--id": "id", "--limit": "limit", "-o": "out", "--rows": "rows", "--next": "next", "--pages": "pages",
-        "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
+        "--threshold": "threshold", "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
         "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--cdp": "cdp", "--synthetic": "synthetic", "--gone": "gone",
@@ -95,7 +96,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "ax": ["query", "max_chars", "offset", "out"], "metrics": [], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "diff-shot": ["threshold", "out"], "ax": ["query", "max_chars", "offset", "out"], "metrics": [], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -113,7 +114,7 @@ enum CLI {
         }
         return options
     }()
-    private static let global: Set = ["tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate"]
+    private static let global: Set = ["diff-shot", "tabs", "open", "status", "stop", "relaunch", "help", "downloads", "rate"]
 
     static func isRef(_ s: String) -> Bool { s.wholeMatch(of: #/(f\d+)?e\d+/#) != nil }
     static func isTab(_ s: String) -> Bool { s.wholeMatch(of: #/t\d+/#) != nil }
@@ -285,6 +286,13 @@ enum CLI {
             if f.contains("idonly") { args["idonly"] = true }
             try delay()
             return ("tabs", args, nil)
+        case "diff-shot":
+            guard pos.count == 2, let threshold = Int(o["threshold"] ?? "0"), (0...255).contains(threshold) else {
+                throw bad("give two files and a threshold from 0 to 255")
+            }
+            args["files"] = pos
+            args["threshold"] = threshold
+            return (verb, args, o["out"])
         case "group", "ungroup":
             guard let tab, pos.allSatisfy(isTab), Set([tab] + pos).count == pos.count + 1 else { throw bad("name distinct agent tabs") }
             args["action"] = verb

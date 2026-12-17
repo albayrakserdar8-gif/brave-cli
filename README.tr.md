@@ -148,6 +148,10 @@ Nasıl davranır:
 - **Bot doğrulamaları.** `open`, `go` ve `wait --load` doğrulama sayfalarını (Cloudflare "Just a moment…"/"Bir dakika lütfen", PerimeterX, captcha) tanır ve kendiliğinden geçmeleri için en çok 20 sn bekler; sonuç gerçek sayfayı anlatır. Geçmeyen bir doğrulama, sekmeyi adıyla anan bir hatadır: sekmeyi göster, çöz, sonra `wait --load`. Engel sayfası (Cloudflare'in "Sorry, you have been blocked" sayfası, HTTP 403 ile "Access denied") doğrulama değildir: `go`, `open`, `wait --load` ve böyle bir sayfa yükleyen `click` ya da `js` hemen `blocked` hatası verir; o sitenin sonraki yüklemeleri ve yenilemeleri 15 dakika reddedilir (`brave rate SİTE reset` bunu bitirir; geri ve ileri yine çalışır). brave engelleri aşmaya çalışmaz: parmak izi değiştirmez, yeniden denemez.
 - **Hız sınırı.** `brave rate SİTE 8-14` (ya da `go --delay 8-14`) bir sitedeki sayfa yüklemelerini aralıklandırır. Daemon zaman dilimi dağıtır, her komut kendi dilimini kendisi bekler; böylece aynı sitedeki birkaç ajan sıraya girer ve daemon serbest kalır. Kuralı olmayan bir sitede yüklemeler arasında 2-4 sn bırakılır (ilk yükleme hemen gider; `localhost` ve `127.*` muaftır, `--delay 0` bunu atlar). Bir bot doğrulaması ya da 429/503 yanıtı o siteyi oturum boyunca yavaşlatır (kural yoksa 4-8 sn, varsa iki katı).
 
+### Ekran görüntüsü karşılaştırma
+
+`brave diff-shot once.jpg sonra.jpg --threshold 10 -o fark.png` aynı boyuttaki iki yerel görüntüyü karşılaştırır. Herhangi bir 8 bitlik kanalın farkı eşiği aşarsa piksel değişmiş sayılır. Varsayılan eşik 0. Sonuçta sayı, oran ve sol üstten ölçülen `[x,y,genişlik,yükseklik]` alanı bulunur. İsteğe bağlı kırmızı maske yeni dosyaya yazılır. Fark olsa da başarılı karşılaştırma 0 ile çıkar.
+
 ### Paralel ajanlar ve profiller
 
 ```sh

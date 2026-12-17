@@ -192,3 +192,7 @@ In PageAgent.edit, date/time, month, week, range and color fills use the native 
 ### Shared command execution
 
 Command in Commands.swift is the public CLI dispatcher. Batch and MCP reuse CLI.parse and the same client functions, including pacing and JSON table output. Only main.swift handles process entry points. Embedded commands must never read protocol stdin or exit. Use Out.capture only serially. It scopes errors, fields and notes to a single command. Batch takes 1–100 argv arrays, validates the entire plan, then runs steps in order with no rollback or daemon lock between steps. Use explicit tabs. The default stops on failure. MCP.swift serves one local stdio tool, brave({steps}), with the same privileges as the CLI. Only use trusted clients. Tests/Unit/CommandTests.swift covers parsing, output isolation and JSON-RPC. Smoke tests cover partial failures.
+
+### Screenshot comparison
+
+ShotDiff.swift runs locally without a daemon. Compare two equal-sized images (up to 32 MP each) rendered as premultiplied sRGB RGBA. A change is any channel delta strictly greater than the threshold. Report top-left bounds only for a nonempty diff. Reuse the actual buffer for a red-on-transparent PNG mask and never overwrite an existing file. Differences are successful results. Tests/Unit/ShotDiffTests.swift checks threshold boundaries, pixel coordinates, PNG round trips and file safety.

@@ -15,6 +15,7 @@ struct Command {
 
     func run() -> Int32 {
         switch tool {
+        case "diff-shot": return ShotDiff.run(args, out: out)
         case "help": Out.data(args["text"] as? String ?? CLI.help); return 0
         case "relaunch": return Cdp.relaunch()
         case "downloads": return Downloads.run(args)
