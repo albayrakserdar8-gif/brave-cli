@@ -119,7 +119,13 @@ final class Tools {
 
     /// Window server id for a tab's window, for capture, real input and native dialogs.
     private func cg(_ wid: Int) throws -> Int {
-        guard let n = brave.cgWindow(wid), n > 0, CGWindowID(exactly: n) != nil else {
+        // While macOS slides between desktops (a full-screen app going to or from the front) the
+        // window server reports the window part-way across (seen: x -558 for a window at 0), so no
+        // frame matches for about a second.
+        var found = brave.cgWindow(wid)
+        var tries = 0
+        while found == nil, tries < 8 { usleep(200_000); found = brave.cgWindow(wid); tries += 1 }
+        guard let n = found, n > 0, CGWindowID(exactly: n) != nil else {
             throw ToolError("Cannot uniquely identify the Brave window. Move or resize overlapping windows and retry.")
         }
         return n
@@ -515,7 +521,7 @@ final class Tools {
     /// should have opened: Brave blocks that load from a dispatched click, so it is opened here,
     /// in the background, as a cmd-click would. `visible` is the tab that was visible in this
     /// window before the action; a popup Brave brought forward gives way to it again.
-    private func adoptPopups(_ id: Int, after n: Int?, link: String, asked: [String], visible: Int?, real: Bool = false, own: Bool = true) -> String {
+    private func adoptPopups(_ id: Int, after n: Int?, link: String, asked: [String], visible: Int?, real: Bool = false, own: Bool = true, front: NSRunningApplication? = nil) -> String {
         guard let n, let t = tabs[id] else { return "" }
         func bare(_ u: String) -> String { u.components(separatedBy: "#")[0] }
         let want = Set((asked + (link.isEmpty ? [] : [link])).map(bare))
@@ -546,7 +552,13 @@ final class Tools {
         if found.isEmpty, own, !link.isEmpty, waitedFor.isEmpty, let x = popup(t, link) {
             found = [x]
         }
+        // Brave came forward with the tab it opened: the app that was in front goes back at once,
+        // and again once the new page has loaded, should Brave have come forward late.
+        func giveBack() { if !found.isEmpty, let front, front.bundleIdentifier != "com.brave.Browser" { front.activate() } }
+        if !found.isEmpty { usleep(120_000) }
+        giveBack()
         let out = adopt(found, source: t)
+        giveBack()
         // Brave shows a popup it opened itself; the user keeps what they were looking at.
         if let v = visible, (try? sync(seen: false)) != nil, tabs[v]?.pos.wid == t.pos.wid,
            tabs.values.contains(where: { $0.pos.wid == t.pos.wid && $0.visible && opened.contains($0.id) && found.contains($0.xid ?? -1) }) {
@@ -2095,7 +2107,6 @@ final class Tools {
         var kind = "error"
         if !Cdp.auto.contains(action), !Cdp.onRequest.contains(action) { why = "\(action) has no --cdp mode; drop --cdp" }
         else if a["fields"] != nil { why = "--cdp fills one field at a time: fill R TEXT --cdp" }
-        else if (a["ref"] as? String)?.hasPrefix("f") == true { why = "--cdp does not reach into frames yet; drop --cdp" }
         else if let down = cdpDown() { why = "--cdp: " + down; kind = "setup" }
         if let why {
             if asked { throw ToolError(why, kind: kind) }
@@ -2109,25 +2120,51 @@ final class Tools {
     /// one for the in-page action (not asked with --cdp). Delivery is checked by `cdpFinish`.
     private func cdpAct(_ id: Int, _ action: String, _ a: [String: Any]) throws -> (String, [String: Any])? {
         let asked = a["cdp"] as? Bool == true
-        var o = pick(a, ["ref", "x", "y", "selector", "action", "text", "submit", "background"])
+        var o = pick(a, ["ref", "x", "y", "selector", "action", "text", "submit", "background", "to", "to_sel"])
         o["op"] = "tin"
-        let env = try agentCall(id, o)
+        let aimed = o["ref"] != nil || o["selector"] != nil || o["x"] != nil
+        var frame = try frameOf(&o, id)
+        // Keys without a target go where focus is: the frame of the last targeted action.
+        if !aimed, action == "key" || action == "type" { frame = focusFrame[id] ?? 0 }
+        let token = UUID().uuidString
+        if frame != 0, aimed {
+            _ = try agentCall(id, ["op": "fprep"])
+            o["ftok"] = token
+        }
+        let env = try inFrame(frame) { try agentCall(id, o) }
         let verified = verifiedURL
         func back(_ why: String) throws -> (String, [String: Any])? {
-            _ = try? agentCall(id, ["op": "tout"])
+            _ = try? inFrame(frame) { try agentCall(id, ["op": "tout"]) }
             if asked { throw ToolError(why) }
             return nil
         }
         // A page from before this build carries an agent without the op.
         guard let g = env["v"] as? [String: Any] else { return try back("reload this tab before using --cdp") }
-        let x = g["x"] as? Double, y = g["y"] as? Double
-        let iw = g["iw"] as? Double ?? 0, ih = g["ih"] as? Double ?? 0
+        var x = g["x"] as? Double, y = g["y"] as? Double
+        var iw = g["iw"] as? Double ?? 0, ih = g["ih"] as? Double ?? 0
         let d = g["d"] as? String ?? ""
         let note = g["note"] as? String ?? ""
         if g["off"] != nil { return try back("--cdp: \(d) is outside the visible page") }
         if let cover = g["cover"] as? String, ["click", "dblclick", "rclick", "hover", "type", "fill", "drag"].contains(action) {
             return try back("\(d) is covered by \(cover) at its centre, where a real click would land. Close what covers it, or drop --cdp.")
         }
+        // A target in a frame: its point is the frame's place in the page plus the point inside it.
+        var shift = (x: 0.0, y: 0.0)
+        if frame != 0, aimed {
+            guard g["top"] as? Int == 1 else { return try back("--cdp reaches frames directly in the page, not frames inside frames; drop --cdp") }
+            var at: [String: Any]?
+            for _ in 0..<8 where at == nil {
+                at = try agentCall(id, ["op": "fwhere", "tok": token, "px": x ?? 0, "py": y ?? 0])["v"] as? [String: Any]
+                if at == nil { usleep(30_000) }
+            }
+            guard let at, let fx = at["x"] as? Double, let fy = at["y"] as? Double else { return try back("--cdp could not find where the frame sits in the page; drop --cdp") }
+            if at["off"] != nil { return try back("--cdp: the frame is outside the visible page") }
+            if let cover = at["cover"] as? String { return try back("the frame is covered by \(cover) where a real click would land. Close what covers it, or drop --cdp.") }
+            shift = (fx, fy)
+            if let px = x, let py = y { x = fx + px; y = fy + py }
+            else { x = fx + (at["w"] as? Double ?? 0) / 2; y = fy + (at["h"] as? Double ?? 0) / 2; iw = 0; ih = at["h"] as? Double ?? ih }
+        }
+        if aimed { focusFrame[id] = frame }
         // A real click on a new-tab link makes Brave open the tab in front and come forward itself
         // (seen: the app activated). The in-page click opens such a link in the background instead.
         if !asked, let p = g["p"] as? String, !p.isEmpty { return try back("") }
@@ -2165,16 +2202,16 @@ final class Tools {
             cmds += try Cdp.key(k)
             what = "key " + k
         case "scroll":
-            cmds = Cdp.wheel(x ?? iw / 2, y ?? ih / 2, dy: a["dy"] as? Double ?? (ih * 0.8).rounded())
+            cmds = Cdp.wheel(x ?? iw / 2, y ?? ih / 2, dy: (a["dy"] as? NSNumber)?.doubleValue ?? (ih * 0.8).rounded())
             what = ""
         case "drag":
             let p = try point()
             var q: [String: Any] = ["op": "geom"]
-            if let r = a["to"] { q["ref"] = r } else { q["selector"] = a["to_sel"] }
-            guard let t = try agentCall(id, q)["v"] as? [String: Any], let tx = t["x"] as? Double, let ty = t["y"] as? Double else {
+            if let r = o["to"] { q["ref"] = r } else { q["selector"] = o["to_sel"] }
+            guard let t = try inFrame(frame, { try agentCall(id, q) })["v"] as? [String: Any], let tx = t["x"] as? Double, let ty = t["y"] as? Double else {
                 return try back("drag needs --to: a ref or a CSS selector to drop on")
             }
-            cmds = Cdp.drag(p.0, p.1, toX: tx, toY: ty)
+            cmds = Cdp.drag(p.0, p.1, toX: shift.x + tx, toY: shift.y + ty)
             what = "dragged \(d) to \(t["d"] as? String ?? "the target") (pointer events)"
         default:
             return try back("\(action) has no --cdp mode; drop --cdp")
@@ -2187,7 +2224,7 @@ final class Tools {
         }
         verifiedURL = verified
         if let fail {
-            _ = try? agentCall(id, ["op": "tout"])
+            _ = try? inFrame(frame) { try agentCall(id, ["op": "tout"]) }
             verifiedURL = verified
             throw ToolError("\(action): Brave did not take the input (\(fail)). It may still arrive: check the page before retrying.")
         }
@@ -2195,6 +2232,7 @@ final class Tools {
         var e = env
         if g["fr"] != nil { e["nocheck"] = true }
         e["note"] = note
+        e["frame"] = frame
         if let verb = ["click": "clicked ", "dblclick": "double-clicked ", "rclick": "right-clicked ", "hover": "hovered "][action] { e["verb"] = verb }
         return (what + note, e)
     }
@@ -2205,20 +2243,26 @@ final class Tools {
     private func cdpFinish(_ id: Int, _ a: [String: Any], _ result: String, _ env: [String: Any]) throws -> String {
         let action = a["action"] as? String ?? ""
         if action == "scroll" { usleep(300_000) }
-        guard let out = (try? agentCall(id, ["op": "tout", "action": action, "key": a["key"] as? String ?? ""]))?["v"] as? [String: Any] else { return result }
+        let frame = env["frame"] as? Int ?? 0
+        guard let out = (try? inFrame(frame) { try agentCall(id, ["op": "tout", "action": action, "key": a["key"] as? String ?? ""]) })?["v"] as? [String: Any] else { return result }
+        // Refs in a frame's answer are named as the model knows them (f1e7).
+        func named(_ s: String) -> String {
+            guard frame != 0, let alias = frameIDs[id]?.firstIndex(of: frame).map({ "f\($0 + 1)" }) else { return s }
+            return Tools.frameRefs(s, alias)
+        }
         // A wheel over a page with nothing to scroll may never reach it as an event: the position says what happened.
         if action != "scroll", env["nocheck"] == nil, out["nw"] == nil, out["hit"] as? Int != 1 {
-            throw ToolError("\(action): the page did not receive the input, so nothing was done. Retry once; if it fails again add --synthetic, or --os if the user allows.")
+            throw ToolError("\(action): the page did not see the input arrive where it was aimed. It may be late or have gone elsewhere: check the page, then retry once; if it fails again add --synthetic.")
         }
         if out["bl"] != nil { throw ToolError("--background refused a new tab or window, a focus request or a system panel; page handlers may have run. Check the page; to let it open, repeat without --background (a new tab is reported as → opened tN)") }
         let note = env["note"] as? String ?? ""
         switch action {
         case "scroll": return out["s"] as? String ?? "scrolled"
-        case "type", "fill": return (out["f"] as? String).map { (action == "fill" ? "filled " : "typed into ") + $0 + note } ?? result
-        case "key": return "key " + (a["key"] as? String ?? "") + (out["k"] as? String ?? "") + note
+        case "type", "fill": return named((out["f"] as? String).map { (action == "fill" ? "filled " : "typed into ") + $0 + note } ?? result)
+        case "key": return named("key " + (a["key"] as? String ?? "") + (out["k"] as? String ?? "") + note)
         default:
-            if let verb = env["verb"] as? String, let d = out["d"] as? String { return verb + d + note }
-            return result
+            if let verb = env["verb"] as? String, let d = out["d"] as? String { return named(verb + d + note) }
+            return named(result)
         }
     }
 
@@ -2257,6 +2301,13 @@ final class Tools {
         }
         if let done {
             (result, env) = done
+            frame = env["frame"] as? Int ?? 0
+            if frame != 0 {
+                // Page changes are judged by the top document.
+                env["u"] = tabs[id]?.url ?? ""
+                env["u0"] = env["u"]
+                env["r"] = "complete"
+            }
         } else if action == "upload" || action == "drop" {
             var o = pick(a, ["ref", "selector", "x", "y", "background"])
             o["op"] = "act"
@@ -2318,6 +2369,11 @@ final class Tools {
         if frame == 0, unchanged {
             let t0 = Date()
             while Date().timeIntervalSince(t0) < 1.2 {
+                // A tab the action opened is a change too, and Brave has come forward with it.
+                if trusted, let n = bornN, brave.born(after: n)?.list.isEmpty == false {
+                    if let front, front.bundleIdentifier != "com.brave.Browser" { front.activate() }
+                    break
+                }
                 usleep(150_000)
                 if peek(id)?.changed == true { unchanged = false; break }
             }
@@ -2350,9 +2406,8 @@ final class Tools {
             let opens = d["o"] as? [[String: Any]] ?? []
             let blocked = opens.filter { $0["b"] as? Int == 1 }.compactMap { $0["u"] as? String }
             let pop = quiet ? "" : adoptPopups(id, after: bornN, link: d["p"] as? String ?? "",
-                                  asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore, real: trusted, own: !viaCdp)
+                                  asked: opens.filter { $0["b"] as? Int != 1 }.compactMap { $0["u"] as? String }, visible: visBefore, real: trusted, own: !viaCdp, front: front)
             if !pop.isEmpty { extra += pop; changed = true }
-            if trusted, !pop.isEmpty, let front, front.bundleIdentifier != "com.brave.Browser" { front.activate() }
             if !blocked.isEmpty, a["popups"] as? Bool == true, !background {
                 let opened = openBlocked(id, blocked)
                 extra += opened.isEmpty ? " · popup blocked: " + blocked.prefix(3).map { clip($0, 100) }.joined(separator: ", ") + " (not opened)" : opened
@@ -2473,7 +2528,9 @@ final class Tools {
         let wid = try cg(w)
         var tries = 0
         while !Capture.onScreen(wid) && tries < 20 { usleep(100_000); tries += 1 }
-        usleep(250_000)
+        // The window came from another desktop (a full-screen app was in front): macOS is still
+        // sliding to it, and keys sent meanwhile are lost (seen: cmd+a and Backspace did nothing).
+        usleep(tries > 0 ? 1_000_000 : 250_000)
 
         // Measure only now: a background tab can lay out differently from the shown one.
         var o = pick(a, ["ref", "x", "y", "selector"])
@@ -2505,9 +2562,13 @@ final class Tools {
         func inFront(wait: Bool = false) throws {
             var tries = 0
             while !Capture.isFront(wid) {
-                guard wait, tries < 15 else { throw ToolError("Brave's window is no longer in front, so no more input was sent. Retry, or drop --os.") }
+                // Coming from a full-screen app's desktop, that app's window stays in front for the length of the slide (seen: over 1.5 s).
+                guard wait, tries < 30 else { throw ToolError("Brave's window is no longer in front, so no more input was sent. Retry, or drop --os.") }
                 usleep(100_000)
                 tries += 1
+                // Asked for while macOS was still sliding back to the app that was in front (a second
+                // --os call right after the first), the raise is lost: ask again.
+                if tries == 12 { try? guardedOp(id) { try brave.raise($0, $1) } }
             }
             try sync(seen: false)
             guard let t = tabs[id], t.visible, t.pos.wid == w else { throw ToolError("t\(id) is no longer the visible tab, so no more input was sent. Retry, or drop --os.") }
@@ -2686,6 +2747,8 @@ final class Tools {
             // Notes last, each on its own line, after the data and the page it led to.
             if max > 0 && v.count > max { out += "\n\u{1E}… \(v.count - max) more chars (--max 0 for all, or -o FILE)" }
             if !note.isEmpty { out += "\n\u{1E}" + note.trimmingCharacters(in: .whitespaces) }
+            // Nothing on stdout is easy to take for a failure.
+            if out.isEmpty { out = "\n\u{1E}(the script returned an empty string)" }
             return out
         }
         throw ToolError("js still running after 15 s; result discarded (the code may keep running in the page)", kind: "timeout")

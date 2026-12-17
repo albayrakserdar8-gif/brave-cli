@@ -327,6 +327,20 @@ s "$T" click "$FC"
 has "frame confirm is dismissed by default" '· new text: "frame confirm false"' '⚠ dialog (frame) confirm "Frame sure?" → dismissed'
 s "$T" click "$FC" --answer accept
 has "frame confirm with --answer accept" '· new text: "frame confirm true"' '⚠ dialog (frame) confirm "Frame sure?" → accepted'
+if [ -n "$TRUSTED" ]; then
+  s "$T" fill "$FF" 'çerçeve' --cdp
+  is "--cdp reaches a field in a frame" "filled $FF textbox \"Frame field\" =\"çerçeve\""
+  s "$T" type ' içi' --cdp
+  is "--cdp type without a target follows focus into the frame" "typed into $FF textbox \"Frame field\" =\"çerçeve içi\""
+  s "$T" key cmd+a --cdp
+  s "$T" key Backspace --cdp
+  s "$T" read -q 'Frame field'
+  like "--cdp keys in the frame: select all, delete" "^$FF textbox \"Frame field\"\$"
+fi
+s "$T" js 'return ""'
+holds "js that returns an empty string says so in a note" bash -c '[ -z "$1" ] && [[ $2 == *"empty string"* ]]' _ "$OUT" "$ERR"
+s "$T" click e99999
+errs "a ref that was never on the page" 1 'no ref e99999 on this page'
 
 # --- dialogs on the top page
 s "$T" click "$(ref button Alert)"
@@ -881,6 +895,9 @@ if [ "${LIVE_VIDEO:-}" = 1 ] || [ "${LIVE_INTRUSIVE:-}" = 1 ]; then
       fi
       holds "video includes idle tail" awk -v t="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp/rec.mp4")" 'BEGIN {exit !(t >= 1.9)}'
     fi
+  elif [[ "$ERR" == *"not on this desktop"* ]]; then
+    # A full-screen app is in front, so Brave's window is on another desktop: refusing is the right answer.
+    ok "video start refuses a window that is on another desktop"
   elif [[ "$ERR" == *"recording is still running"* ]]; then
     skip "video: another recording is active"
   else

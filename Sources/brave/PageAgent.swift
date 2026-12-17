@@ -383,7 +383,7 @@ enum PageAgent {
     var S=window.__smcp={h:'',slots:{},con:null,net:null,last:{}};
     var R=new Map(),W=new WeakMap(),n=0;
     function ref(el){var id=W.get(el);if(!id){id='e'+(++n);W.set(el,id);R.set(id,new WeakRef(el))}return id}
-    function get(id){var w=R.get(id),el=w&&w.deref();if(!w&&!(+String(id).slice(1)<=n))throw new Error('ref '+id+' is not from this page (refs die when the page changes); read again');if(!el||!el.isConnected)throw new Error('ref '+id+' is stale (page changed or element removed); call read again');return el}
+    function get(id){var w=R.get(id),el=w&&w.deref();if(!w&&!(+String(id).slice(1)<=n))throw new Error('no ref '+id+' on this page (refs come from read and change with the page); read again');if(!el||!el.isConnected)throw new Error('ref '+id+' is stale (page changed or element removed); call read again');return el}
     function clip(s,k){s=String(s==null?'':s).replace(/\s+/g,' ').trim();return s.length>k?s.slice(0,k-1)+'\u2026':s}
     var IR=/^(button|link|checkbox|radio|tab|menuitem|menuitemcheckbox|menuitemradio|option|switch|combobox|textbox|searchbox|slider|spinbutton|treeitem)$/;
     var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,HEAD:1,LINK:1,META:1,svg:1,SVG:1};
@@ -669,7 +669,9 @@ enum PageAgent {
       if(!rows.length)throw new Error('the table has no data rows');
       rows.forEach(function(r){while(r.c.length<w)r.c.push('');r.c.length=w;
         var id=r.el.getAttribute('data-id')||'';if(!id)[].some.call(r.el.attributes,function(x){if(/^data-[\w-]*id$/i.test(x.name)&&x.value){id=x.value;return true}});
-        if(!id&&/\d/.test(r.el.id)&&r.el.id.length<=40)id=r.el.id;r.id=id;r.l=mainLink(r.el)});
+        if(!id&&/\d/.test(r.el.id)&&r.el.id.length<=40){id=r.el.id;r.idw=1}r.id=id;r.l=mainLink(r.el)});
+      // An element id is a record id only when the rows all carry one: a few rows with a generated id (Wikipedia's mw…) are not.
+      var weak=rows.filter(function(r){return r.idw}).length;if(weak&&weak<rows.length*0.8)rows.forEach(function(r){if(r.idw)r.id=''});
       head=(head||[]).slice(0,w);while(head.length<w)head.push('');
       // Columns empty in every row (images, checkboxes) are left out.
       var keep=[];for(var i=0;i<w;i++)if(rows.some(function(r){return r.c[i]}))keep.push(i);
@@ -1038,7 +1040,19 @@ enum PageAgent {
       var kc=function(x){if(x.isTrusted&&x.defaultPrevented){if(x.key.length===1&&!x.metaKey&&!x.ctrlKey)w.can++;w.pd=1}};window.addEventListener('keydown',kc);
       w.off=function(){clearTimeout(w.t);window.removeEventListener('keydown',kc);ev.forEach(function(n){window.removeEventListener(n,h,true)});if(S.tw===w)S.tw=null;if(w.rel){var r=w.rel;w.rel=null;return r()}};
       ev.forEach(function(n){window.addEventListener(n,h,true)});w.t=setTimeout(w.off,8000);
+      // In a frame: tell the page above which frame this is, so it can say where the frame sits.
+      if(a.ftok){g.top=parent===top?1:0;try{parent.postMessage({__smcpF:a.ftok},'*')}catch(x){}}
       if(S.note)g.note=S.note;return g}
+    // The top document's side of that: `fprep` listens, `fwhere` gives the frame's content box in
+    // the viewport and what covers the point aimed at. Only the frame that was sent the token knows it.
+    function fprep(){S.fw={};if(!S.fl){S.fl=1;addEventListener('message',function(e){var d=e.data;if(!d||typeof d.__smcpF!=='string'||!S.fw)return;
+        var fs=document.querySelectorAll('iframe,frame');for(var i=0;i<fs.length;i++)if(fs[i].contentWindow===e.source){S.fw[d.__smcpF]=fs[i];break}})}return 1}
+    function fwhere(a){var el=S.fw&&S.fw[a.tok];if(!el||!el.isConnected)return null;
+      function box(){var r=el.getBoundingClientRect(),cs=getComputedStyle(el);return{x:r.left+el.clientLeft+(parseFloat(cs.paddingLeft)||0),y:r.top+el.clientTop+(parseFloat(cs.paddingTop)||0),w:el.clientWidth,h:el.clientHeight}}
+      var b=box(),X=b.x+(+a.px||0),Y=b.y+(+a.py||0);
+      if(X<0||Y<0||X>innerWidth||Y>innerHeight){el.scrollIntoView({block:'center',inline:'center'});b=box();X=b.x+(+a.px||0);Y=b.y+(+a.py||0)}
+      if(X<0||Y<0||X>innerWidth||Y>innerHeight)b.off=1;else{var h=deep(X,Y);if(h!==el)b.cover=h?desc(h):'another element'}
+      return b}
     function tout(a){var w=S.tw,o=w?{hit:0}:{nw:1},f=document.activeElement,de=document.documentElement,A=a.action;if(w&&w.off())o.bl=1;
       // The event that makes the action: a move that arrived says nothing about the press after it.
       if(w)(({click:['pointerdown','mousedown'],dblclick:['pointerdown','mousedown'],rclick:['pointerdown','mousedown','contextmenu'],drag:['pointerdown','mousedown'],hover:['pointermove','mousemove'],
@@ -1168,7 +1182,7 @@ enum PageAgent {
       // u0: the address before the call, so a history.pushState route change counts as a change.
       // rt: the route copy the daemon stands behind for this tab; main.js drops any other before the op runs.
       var u0=location.href,rt;if(typeof a.rt==='string')try{rt=mcall('rchk',[a.rt])}catch(e){}
-      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='tin'?tin(a):a.op==='tout'?tout(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
+      try{var v=a.op==='read'?read(a):a.op==='table'?table(a):a.op==='act'?act(a):a.op==='tin'?tin(a):a.op==='tout'?tout(a):a.op==='fprep'?fprep():a.op==='fwhere'?fwhere(a):a.op==='geom'?geom(a):a.op==='mark'?mark(a):a.op==='route'?routes(a):a.op==='locator'?loc(a):a.op==='storage'?storage(a):a.op==='cookies'?cookies(a):a.op==='record'?record(a):a.op==='highlight'?light(a):a.op==='logs'?logs(a):a.op==='has'?has(a):a.op==='delta'?delta():a.op==='pend'?pend():a.op==='pops'?mcall('popTake'):null,o={v:v,u:location.href,u0:u0,r:document.readyState},d;if(a.o)o.oo=1;try{d=mcall('dlgTake')}catch(e){}if(d&&d.length)o.d=d;if(typeof rt==='string')o.rt=rt;return JSON.stringify(o)}
       catch(e){return JSON.stringify({e:String(e&&e.message||e)})}};
     })()
     """#
