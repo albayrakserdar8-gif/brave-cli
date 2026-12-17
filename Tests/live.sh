@@ -603,6 +603,13 @@ holds "failed crawl preserves old output" test "$(cat "$tmp/previous.tsv")" = se
 s "$T" go "$URL/table-edge.html?duplicate" --delay 0
 s "$T" table --json
 json "duplicate and metadata headers retain every value" 'rc==0 and d["rows"]==[{"Price":"10","Price_2":"20","id_2":"original","link_2":"label","__proto__":"value","id":"42","link":a[0]}]' "$URL/item"
+s "$T" go "$URL/specs.html" --delay 0
+s "$T" text -q "vites yakıt"
+like "text -q: a matched label on its own line brings its value" '^Yakıt$' '^Benzin \(Hibrit\)$' '^Vites$' '^Otomatik$' '!^Renk$'
+s "$T" text
+like "text: soft hyphens and zero-width spaces left out" '^# 2023 TOYOTA COROLLA HYBRID$' '^\| TOYOTA YARIS \| 999\.000 TL \|$'
+s "$T" table --json
+json "table: no soft hyphen in cells" 'rc==0 and d["rows"][0]["Başlık"]=="TOYOTA COROLLA" and "\u00ad" not in json.dumps(d["rows"],ensure_ascii=False)'
 s "$T" go "$URL/shop.html" --delay 0
 s "$T" table --json
 json "table: image-and-details cards win over a smaller strip, ids from the outer card, a repeated id once" \

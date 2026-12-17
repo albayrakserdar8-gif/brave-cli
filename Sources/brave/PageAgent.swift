@@ -399,7 +399,10 @@ enum PageAgent {
     var R=new Map(),W=new WeakMap(),n=0;
     function ref(el){var id=W.get(el);if(!id){id='e'+(++n);W.set(el,id);R.set(id,new WeakRef(el))}return id}
     function get(id){var w=R.get(id),el=w&&w.deref();if(!w&&!(+String(id).slice(1)<=n))throw new Error('no ref '+id+' on this page (refs come from read and change with the page); read again');if(!el||!el.isConnected)throw new Error('ref '+id+' is stale (page changed or element removed); call read again');return el}
-    function clip(s,k){s=String(s==null?'':s).replace(/\s+/g,' ').trim();return s.length>k?s.slice(0,k-1)+'\u2026':s}
+    // Soft hyphens and zero-width spaces (sahibinden's long titles) are invisible break hints; text
+    // that carries them does not match what a reader types, so they never reach a result.
+    var SHY=/[\u00AD\u200B]/g;
+    function clip(s,k){s=String(s==null?'':s).replace(SHY,'').replace(/\s+/g,' ').trim();return s.length>k?s.slice(0,k-1)+'\u2026':s}
     var IR=/^(button|link|checkbox|radio|tab|menuitem|menuitemcheckbox|menuitemradio|option|switch|combobox|textbox|searchbox|slider|spinbutton|treeitem)$/;
     var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,HEAD:1,LINK:1,META:1,svg:1,SVG:1};
     var PROSE={P:1,BLOCKQUOTE:1,PRE:1,FIGCAPTION:1,DD:1,LI:2,TD:2,TH:2,DT:2};
@@ -513,7 +516,7 @@ enum PageAgent {
       function inner(el){var b=buf;buf='';il++;walk(el);il--;var t=buf.replace(/[ \t\n\r ]+/g,' ').trim();buf=b;return t}
       function walk(n){var ks=kids(n);for(var i=0;i<ks.length;i++)node(ks[i])}
       function node(n){
-        if(n.nodeType===3){buf+=n.nodeValue;return}
+        if(n.nodeType===3){buf+=n.nodeValue.replace(SHY,'');return}
         if(n.nodeType!==1||++c>20000)return;
         var t=n.tagName,ro=n.getAttribute('role');
         // Field values, so a cart's quantities or a form's contents show in the text.
@@ -574,6 +577,12 @@ enum PageAgent {
       if(!re)sc.sort(function(x,y){return y.s-x.s});
       var pick=new Set(),size=0;
       for(var k=0;k<sc.length&&k<lim;k++){var len=L[sc[k].i].length;if(size+len>max&&pick.size)break;pick.add(sc[k].i);size+=len}
+      // A matched label on a line of its own ("Vites", then "Otomatik" below it, as in a spec list of
+      // separate elements) brings its value line along; a label is short and is no heading, list
+      // item, table row or sentence.
+      function bare(l){return!!l&&!/^\s*([#>|*]|- |\d+\. )/.test(l)}
+      [...pick].forEach(function(i){var l=L[i],v=L[i+1];
+        if(bare(l)&&l.length<=40&&tok(l).length<=5&&!/[.!?]\s*$/.test(l)&&bare(v)&&v.length<=200&&!pick.has(i+1)){pick.add(i+1);size+=v.length}});
       var out=[],hd=-1,prev=-2;
       [...pick].sort(function(x,y){return x-y}).forEach(function(i){
         for(var h=i;h>=0;h--)if(/^\s*#/.test(L[h]))break;
@@ -604,7 +613,7 @@ enum PageAgent {
       function vis(e){return e.getClientRects().length>0}
       // Cell text; a cut-off link text ("A Light in the ...") is completed from its title attribute.
       // Buttons inside a cell (Add to basket, Star) are left out; noscript markup never counts.
-      function ct(e){var t=(e.innerText!=null?e.innerText:e.textContent||'').replace(/\s+/g,' ').trim();
+      function ct(e){var t=(e.innerText!=null?e.innerText:e.textContent||'').replace(SHY,'').replace(/\s+/g,' ').trim();
         if(t&&!/^(BUTTON|SELECT)$/.test(e.tagName))e.querySelectorAll('button,[role=button],input[type=submit],input[type=button]').forEach(function(b){
           var v=(b.innerText||b.value||'').replace(/\s+/g,' ').trim();if(v)t=t.replace(v,'').replace(/\s+/g,' ').trim()});
         if(/(\.\.\.|…)/.test(t))e.querySelectorAll('[title]').forEach(function(x){var v=(x.innerText||'').replace(/\s+/g,' ').trim(),b=v.replace(/\s*(\.\.\.|…)$/,''),ti=x.getAttribute('title').replace(/\s+/g,' ').trim();
