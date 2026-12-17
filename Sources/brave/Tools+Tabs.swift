@@ -583,19 +583,9 @@ extension Tools {
     /// A new private window: through the extension if Brave lets it, else File > New Private
     /// Window via Accessibility, then the window that was not there before.
     func openPrivateWindow(_ url: String) throws -> (ref: TabRef, xid: Int?) {
+        // Only the extension can: a private window opened any other way is one it cannot see
+        // without "Allow in Private", which is also what windows.create({incognito}) needs.
         if let r = brave.newPrivateWindow(url: url) { return r }
-        let before = Set(try brave.listTabs().map(\.ref.wid))
-        guard Capture.newPrivateWindow() else {
-            throw ToolError("Opening a private window needs Accessibility permission for the app running brave (your terminal) (System Settings > Privacy & Security > Accessibility).")
-        }
-        for _ in 0..<30 {
-            usleep(100_000)
-            // A new window that is not private is someone else's: it never gets the URL.
-            if let t = try brave.listTabs().first(where: { !before.contains($0.ref.wid) && $0.priv }) {
-                if !url.isEmpty { _ = try brave.setURL(t.ref, url, Expect(count: -1, url: nil, xid: t.xid)) }
-                return (t.ref, t.xid)
-            }
-        }
-        throw ToolError("Brave opened a private window, but the extension cannot see it: at brave://extensions, turn on Allow in Private in the Details of Brave CLI Bridge.")
+        throw ToolError("Brave did not open a private window for the extension: at brave://extensions, turn on Allow in Private in the Details of Brave CLI Bridge.")
     }
 }
