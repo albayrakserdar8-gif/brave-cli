@@ -169,7 +169,7 @@ A named owner sees and controls only its own new tabs and their popups. `handoff
 
 For separate Brave profiles, set a unique label in each Bridge extension’s Options. Leave at most one blank. Use `BRAVE_PROFILE=work brave status` to select a label. Each profile needs its own running extension. Tab IDs are local to the profile.
 
-With trusted input available, `ax` prints the top document’s accessibility roles, names and states. Use `read` for actionable refs. `metrics` returns a snapshot of Chromium performance counters, including DOM nodes and JS heap bytes.
+With trusted input available, `ax` prints the top document’s accessibility roles, names and states. Use `read` for actionable refs. `metrics` returns a snapshot of Chromium performance counters, including DOM nodes and JS heap bytes. Use `brave t3 metrics --samples 10 --interval 500` for a time series. This samples counters, not per-function CPU time. A named connection was tested with a temporary second Brave profile.
 
 ## Resource use
 
@@ -177,7 +177,7 @@ Measured on one Mac:
 
 | | |
 |---|---|
-| Skill | about 1,190 tokens, loaded only for browser tasks; twelve `references/` files (300-1,000 tokens each) are read only when a task needs them (the MCP version sent about 875 tokens of tool schemas every session, plus its skill) |
+| Skill | about 1,190 tokens, loaded only for browser tasks; thirteen `references/` files (300-1,000 tokens each) are read only when a task needs them (the original Safari MCP version sent about 875 tokens of tool schemas every session, plus its skill) |
 | Default `read` | about 500 tokens (Wikipedia home), 1,100 (Hacker News) |
 | Call time | `read` 7–60 ms, actions 170–470 ms, `shot` 0.9–2.1 s; about 10 ms more per command, 0.2 s for the first one that starts the daemon |
 | Memory | 9 MB idle, about 34 MB after use |
@@ -190,10 +190,11 @@ One daemon serves every agent and session; it exits after 30 idle minutes.
 In Brave (2026-12-17; Brave 1.101.63, Chromium 159, macOS 27.2, one Mac):
 
 - `make test` passes.
-- `make test-live` passes: 235 checks, 2 skipped (downloads, because Brave asks where to save each file; and the set that brings Brave forward). With `LIVE_INTRUSIVE=1`: 247 checks, 1 skipped.
+- `make test-live` passes: 255 passed, 2 skipped (downloads, because Brave asks where to save each file; and the set that brings Brave forward). An earlier `LIVE_INTRUSIVE=1` run covered 247 checks with one skip.
 - Checked by hand: a private window, `pdf`, `shot`, `video`, and mocks on an https page (plain and `--global`).
-- Trusted input (the debugger, December 2026): in a Brave started with the switch, `LIVE_INTRUSIVE=1 LIVE_FOCUS=1 make test-live` passed all 260 checks with none skipped; every click, key and typed text in them went through the debugger, to tabs that were not showing, and Brave never came forward. Without the switch the same script passes with in-page input. Eight Claude Haiku agents then worked in parallel on real sites (the-internet, two TodoMVC builds, automationexercise, Wikipedia, Hacker News, toscrape, httpbin) and passed 44 of 48 tasks; what they found is fixed or listed under Limits. A second round of six agents (editors inside frames, background screenshots, popups, Vue and Angular TodoMVC, Selenium's web form, an MUI slider) passed 34 of 41 and found, among others, that `--background` input failed on pages whose CSP forbids eval, such as Hacker News; that is fixed. A screenshot of a tab that is not showing is taken through the debugger too, without selecting the tab. Not tried yet: private windows, more than one profile.
-- Not tested: downloads that save without asking, native JavaScript dialogs on a site's first load, Tor windows, other Chromium browsers, several profiles. No agent round on real sites has run in Brave yet.
+- Trusted input (the debugger, December 2026): in a Brave started with the switch, `LIVE_INTRUSIVE=1 LIVE_FOCUS=1 make test-live` passed all 260 checks with none skipped; every click, key and typed text in them went through the debugger, to tabs that were not showing, and Brave never came forward. Without the switch the same script passes with in-page input. Eight Claude Haiku agents then worked in parallel on real sites (the-internet, two TodoMVC builds, automationexercise, Wikipedia, Hacker News, toscrape, httpbin) and passed 44 of 48 tasks; what they found is fixed or listed under Limits. A second round of six agents (editors inside frames, background screenshots, popups, Vue and Angular TodoMVC, Selenium's web form, an MUI slider) passed 34 of 41 and found, among others, that `--background` input failed on pages whose CSP forbids eval, such as Hacker News; that is fixed. A screenshot of a tab that is not showing is taken through the debugger too, without selecting the tab.
+- The local owner test exercises cross-owner denial, tab groups, handoff, AX, metrics, a batch, two MCP calls and a form with text, date and editable content. A separate temporary profile connected with its own label. Simultaneous logged-in workflows across profiles remain untested.
+- Not tested: downloads that save without asking, native JavaScript dialogs on a site's first load, Tor windows, other Chromium browsers.
 
 ### Before the fork (safari-cli, in Safari)
 

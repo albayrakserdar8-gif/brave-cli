@@ -15,7 +15,7 @@ enum CLI {
         ("text", "[T] text [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]   page as markdown"),
         ("links", "[T] links [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
         ("ax", "[T] ax [-q TEXT] [--max N] [--offset K] [-o FILE]   Brave accessibility tree (top document, read-only)"),
-        ("metrics", "[T] metrics                   CDP performance counters as JSON"),
+        ("metrics", "[T] metrics [--samples N --interval MS] [-o FILE]   CDP counters, explicit tab for repeated samples"),
         ("group", "T group [T…]                  group agent tabs in the same window"),
         ("ungroup", "T ungroup [T…]                remove agent tabs from their groups"),
         ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   TSV or --json (whole rows, no --offset)"),
@@ -83,7 +83,7 @@ enum CLI {
         "--offset": "offset", "--xy": "xy", "--to": "to", "--answer": "answer", "--as": "as", "--text": "text", "--timeout": "timeout",
         "--region": "region", "--width": "max_width", "-p": "pattern", "--pattern": "pattern",
         "--id": "id", "--limit": "limit", "-o": "out", "--rows": "rows", "--next": "next", "--pages": "pages",
-        "--threshold": "threshold", "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
+        "--samples": "samples", "--interval": "interval", "--threshold": "threshold", "--delay": "delay", "--for": "secs", "--status": "status", "--body": "body", "--type": "ctype", "--redirect": "to", "--header": "hq", "--resp-header": "hs", "--delete": "del", "--domain": "domain",
     ]
     private static let flags: [String: String] = [
         "--all": "all", "--popups": "popups", "--full": "full", "--diff": "diff", "--os": "os", "--background": "background", "--cdp": "cdp", "--synthetic": "synthetic", "--gone": "gone",
@@ -96,7 +96,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "diff-shot": ["threshold", "out"], "ax": ["query", "max_chars", "offset", "out"], "metrics": [], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "diff-shot": ["threshold", "out"], "ax": ["query", "max_chars", "offset", "out"], "metrics": ["samples", "interval", "out"], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -298,6 +298,14 @@ enum CLI {
             args["action"] = verb
             args["ids"] = [tab] + pos
             return ("tabs", args, nil)
+        case "metrics" where o["samples"] != nil || o["interval"] != nil:
+            try noMore()
+            guard tab != nil, let count = o["samples"].flatMap(Int.init),
+                  let ms = Int(o["interval"] ?? "1000") else { throw bad("supply T and --samples N, optionally --interval MS") }
+            _ = try Metrics(count: count, interval: ms)
+            args["samples"] = count
+            args["interval"] = ms
+            return ("sample", args, o["out"])
         case "ax", "metrics":
             try noMore()
             if let q = o["query"] { args["query"] = q }

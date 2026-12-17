@@ -169,7 +169,7 @@ brave "$a" handoff
 
 Birden fazla Brave profili için her profilde Bridge eklentisinin seçeneklerinden ayrı bir etiket belirle. En fazla birini boş bırak. `BRAVE_PROFILE=work brave status` ile etiketi seç. İlgili profilde eklenti çalışıyor olmalı. Sekme kimlikleri profile özeldir.
 
-Güvenilir girdi etkinse `ax` üst belgedeki erişilebilirlik rollerini, adları ve durumları verir. İşlem yapılacak ref’ler için `read` kullan. `metrics` DOM düğümü sayısı ve JS bellek kullanımı dahil Chromium sayaçlarının anlık değerlerini döndürür.
+Güvenilir girdi etkinse `ax` üst belgedeki erişilebilirlik rollerini, adları ve durumları verir. İşlem yapılacak ref’ler için `read` kullan. `metrics` DOM düğümü sayısı ve JS bellek kullanımı dahil Chromium sayaçlarının anlık değerlerini döndürür. `brave t3 metrics --samples 10 --interval 500` sayaçları 500 ms arayla 10 kez okur. İşlev başına CPU süresi ölçülmez. Etiketli bağlantı geçici ikinci bir Brave profilinde sınandı.
 
 ## Kaynak kullanımı
 
@@ -177,7 +177,7 @@ Tek bir Mac'te ölçüldü:
 
 | | |
 |---|---|
-| Skill | yaklaşık 1.190 token, yalnızca tarayıcı işlerinde yüklenir; on iki `references/` dosyası (her biri 300-1.000 token) yalnızca iş gerektirince okunur (MCP sürümü her oturumda yaklaşık 875 token araç şeması gönderiyordu, skill'i de ayrıca) |
+| Skill | yaklaşık 1.190 token, yalnızca tarayıcı işlerinde yüklenir; on üç `references/` dosyası (her biri 300-1.000 token) yalnızca iş gerektirince okunur (ilk Safari MCP sürümü her oturumda yaklaşık 875 token araç şeması gönderiyordu, skill'i de ayrıca) |
 | Varsayılan `read` | yaklaşık 500 token (Wikipedia ana sayfa), 1.100 (Hacker News) |
 | Çağrı süresi | `read` 7–60 ms, işlemler 170–470 ms, `shot` 0,9–2,1 sn; komut başına yaklaşık 10 ms daha, daemon'u başlatan ilk komutta 0,2 sn |
 | Bellek | Boşta 9 MB, kullanımdan sonra yaklaşık 34 MB |
@@ -190,10 +190,11 @@ Tek bir daemon bütün ajanlara ve oturumlara hizmet eder; 30 dakika boşta kal�
 Brave'de (17 Aralık 2026; Brave 1.101.63, Chromium 159, macOS 27.2, tek bir Mac):
 
 - `make test` geçiyor.
-- `make test-live` geçiyor: 235 denetim, 2'si atlandı (Brave her dosyanın nereye kaydedileceğini sorduğu için indirmeler; bir de Brave'i öne getiren grup). `LIVE_INTRUSIVE=1` ile: 247 denetim, 1'i atlandı.
+- `make test-live` geçiyor: 255 denetim geçti, 2 denetim atlandı (Brave her dosyanın nereye kaydedileceğini sorduğu için indirmeler; bir de Brave'i öne getiren grup). Daha önceki `LIVE_INTRUSIVE=1` turunda 247 denetimden biri atlandı.
 - Elle denendi: gizli pencere, `pdf`, `shot`, `video` ve https bir sayfada taklitler (düz ve `--global`).
-- Güvenilir girdi (hata ayıklayıcı, Aralık 2026): anahtarla başlatılmış bir Brave'de `LIVE_INTRUSIVE=1 LIVE_FOCUS=1 make test-live` 260 kontrolün hepsini, hiçbiri atlanmadan geçti; içlerindeki her tıklama, tuş ve yazı hata ayıklayıcıdan, görünmeyen sekmelere gitti ve Brave hiç öne gelmedi. Anahtar olmadan aynı betik sayfa içi girdiyle geçer. Ardından sekiz Claude Haiku ajanı gerçek sitelerde (the-internet, iki TodoMVC sürümü, automationexercise, Wikipedia, Hacker News, toscrape, httpbin) paralel çalıştı ve 48 görevin 44'ünü geçti; buldukları ya düzeltildi ya da Sınırlar'da yazıyor. Altı ajanlık ikinci tur (çerçeve içi editörler, arka plan ekran görüntüleri, açılır pencereler, Vue ve Angular TodoMVC, Selenium'un web formu, bir MUI slider) 41 görevin 34'ünü geçti ve başka şeylerin yanında `--background` girdisinin, Hacker News gibi CSP'si eval'i yasaklayan sayfalarda çalışmadığını buldu; bu düzeltildi. Görünmeyen bir sekmenin ekran görüntüsü de hata ayıklayıcıyla, sekme seçilmeden alınır. Henüz denenmedi: özel pencereler, birden çok profil.
-- Sınanmadı: sormadan kaydedilen indirmeler, bir sitenin ilk yüklenişindeki yerel JavaScript iletişim kutuları, Tor pencereleri, diğer Chromium tarayıcıları, birden fazla profil. Brave'de gerçek sitelerde henüz ajan turu yapılmadı.
+- Güvenilir girdi (hata ayıklayıcı, Aralık 2026): anahtarla başlatılmış bir Brave'de `LIVE_INTRUSIVE=1 LIVE_FOCUS=1 make test-live` 260 kontrolün hepsini, hiçbiri atlanmadan geçti; içlerindeki her tıklama, tuş ve yazı hata ayıklayıcıdan, görünmeyen sekmelere gitti ve Brave hiç öne gelmedi. Anahtar olmadan aynı betik sayfa içi girdiyle geçer. Ardından sekiz Claude Haiku ajanı gerçek sitelerde (the-internet, iki TodoMVC sürümü, automationexercise, Wikipedia, Hacker News, toscrape, httpbin) paralel çalıştı ve 48 görevin 44'ünü geçti; buldukları ya düzeltildi ya da Sınırlar'da yazıyor. Altı ajanlık ikinci tur (çerçeve içi editörler, arka plan ekran görüntüleri, açılır pencereler, Vue ve Angular TodoMVC, Selenium'un web formu, bir MUI slider) 41 görevin 34'ünü geçti ve başka şeylerin yanında `--background` girdisinin, Hacker News gibi CSP'si eval'i yasaklayan sayfalarda çalışmadığını buldu; bu düzeltildi. Görünmeyen bir sekmenin ekran görüntüsü de hata ayıklayıcıyla, sekme seçilmeden alınır.
+- Yerel ajan testi başka ajanın sekmesine erişimin reddini, gruplamayı, devri, AX çıktısını, performans ölçümünü, toplu komutları, iki MCP çağrısını ve tarih ile metin alanlarını birlikte sınar. Ayrı bir geçici profil kendi etiketiyle bağlandı. Farklı profillerde aynı anda oturum açılmış hesaplarla çalışma henüz sınanmadı.
+- Sınanmadı: sormadan kaydedilen indirmeler, bir sitenin ilk yüklenişindeki yerel JavaScript iletişim kutuları, Tor pencereleri, diğer Chromium tarayıcıları.
 
 ### Fork'tan önce (safari-cli, Safari'de)
 
