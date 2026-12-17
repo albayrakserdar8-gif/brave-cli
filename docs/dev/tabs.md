@@ -2,7 +2,7 @@
 
 Read before changing tab lookup, `sync`, `reconnected`, `TabOwners.swift`, groups, handoff or profiles.
 
-## Tab identity (`Tools.swift`)
+## Tab identity (`Tools+Tabs.swift`)
 
 Brave only addresses tabs by `window id` + index, which shifts when tabs open, close or move. brave gives the model stable ids (`t3`) and maps them to positions:
 
