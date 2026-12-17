@@ -1,5 +1,7 @@
 # brave-cli
 
+[![Kurulum: make install](https://img.shields.io/badge/kurulum-make%20install-fb542b?logo=brave&logoColor=white)](#kurulum)
+
 [English](README.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 
 Kod ajanlarının (Claude Code, opencode, kabuğu olan herhangi bir ajan) senin açık Brave'ini, açık oturumlarınla kullanmasını sağlayan bir `brave` komutu. Tek bir Swift ikili dosyası, bağımlılığı yok. safari-cli'den çatallandı; o da [safari-mcp](https://github.com/sadopc/safari-mcp)'den çatallanmıştı: aynı motor ve komutlar, Safari yerine Brave için.

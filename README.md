@@ -1,5 +1,7 @@
 # brave-cli
 
+[![Install: make install](https://img.shields.io/badge/install-make%20install-fb542b?logo=brave&logoColor=white)](#install)
+
 [Türkçe](README.tr.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 
 A `brave` command that lets coding agents (Claude Code, opencode, anything with a shell) drive your real Brave, with your logged-in sessions. One Swift binary, no dependencies. Forked from safari-cli, which was forked from [safari-mcp](https://github.com/sadopc/safari-mcp): same engine and commands, for Brave instead of Safari.
