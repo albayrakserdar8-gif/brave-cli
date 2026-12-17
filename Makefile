@@ -42,6 +42,7 @@ test: build
 	awk '/static let mainSource = #"""/{f=1;next} /^    """#/{f=0} f' Sources/brave/PageAgent.swift > "$${TMPDIR:-/tmp}/brave-main.js"
 	node --check "$${TMPDIR:-/tmp}/brave-main.js"
 	node --check Extension/bridge/background.js
+	node --check Extension/bridge/options.js
 	node Tests/extension.cjs
 	Tests/smoke.sh
 	swift test

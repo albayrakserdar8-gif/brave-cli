@@ -87,7 +87,9 @@ enum Client {
 
     /// One request to the daemon, starting it when needed. Returns the reply (`ok`, `text`, …).
     static func send(_ tool: String, _ args: [String: Any]) throws -> [String: Any] {
-        var data = Data(jsonString(["v": buildID(), "tool": tool, "args": args]).utf8)
+        let owner = ProcessInfo.processInfo.environment["BRAVE_OWNER"] ?? ""
+        guard TabOwners.valid(owner) else { throw Failure(msg: "invalid BRAVE_OWNER (use 1–32 ASCII letters, digits, _ or -, starting with a letter or digit)") }
+        var data = Data(jsonString(["v": buildID(), "tool": tool, "args": args, "owner": owner]).utf8)
         data.append(0x0A)
         let canStart = tool != "stop"
         let deadline = Date().addingTimeInterval(10)

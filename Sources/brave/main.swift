@@ -19,6 +19,11 @@ if let a = argv.first, a.hasPrefix("chrome-extension://") {
     exit(NativeHost.main(origin: a))
 }
 
+if !Paths.validProfile(Paths.profile) {
+    Out.json = CLI.wantsJSON(argv) || argv.first == "batch"
+    Out.end(Out.fail("Use 1–16 lowercase letters or digits for BRAVE_PROFILE, starting with a letter.", code: 2, kind: "usage"))
+}
+
 // The daemon keeps tab ids and the extension connection between commands. Requests are
 // handled in order on the main thread, whose run loop must stay free when idle: the first
 // window-server call (capture, Accessibility) registers the process, which then expects it to take

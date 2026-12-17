@@ -1,6 +1,7 @@
 #!/bin/bash
 # CLI smoke test: needs no Brave permission. Run from the project root after building.
 BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
+unset BRAVE_OWNER BRAVE_PROFILE
 export BRAVE_CLI_HOME="/tmp/brave-cli-smoke-$$"
 trap '"$BIN" stop >/dev/null 2>&1; rm -rf "$BRAVE_CLI_HOME"' EXIT
 fail=0

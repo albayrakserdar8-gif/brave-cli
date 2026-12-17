@@ -148,6 +148,25 @@ Nasıl davranır:
 - **Bot doğrulamaları.** `open`, `go` ve `wait --load` doğrulama sayfalarını (Cloudflare "Just a moment…"/"Bir dakika lütfen", PerimeterX, captcha) tanır ve kendiliğinden geçmeleri için en çok 20 sn bekler; sonuç gerçek sayfayı anlatır. Geçmeyen bir doğrulama, sekmeyi adıyla anan bir hatadır: sekmeyi göster, çöz, sonra `wait --load`. Engel sayfası (Cloudflare'in "Sorry, you have been blocked" sayfası, HTTP 403 ile "Access denied") doğrulama değildir: `go`, `open`, `wait --load` ve böyle bir sayfa yükleyen `click` ya da `js` hemen `blocked` hatası verir; o sitenin sonraki yüklemeleri ve yenilemeleri 15 dakika reddedilir (`brave rate SİTE reset` bunu bitirir; geri ve ileri yine çalışır). brave engelleri aşmaya çalışmaz: parmak izi değiştirmez, yeniden denemez.
 - **Hız sınırı.** `brave rate SİTE 8-14` (ya da `go --delay 8-14`) bir sitedeki sayfa yüklemelerini aralıklandırır. Daemon zaman dilimi dağıtır, her komut kendi dilimini kendisi bekler; böylece aynı sitedeki birkaç ajan sıraya girer ve daemon serbest kalır. Kuralı olmayan bir sitede yüklemeler arasında 2-4 sn bırakılır (ilk yükleme hemen gider; `localhost` ve `127.*` muaftır, `--delay 0` bunu atlar). Bir bot doğrulaması ya da 429/503 yanıtı o siteyi oturum boyunca yavaşlatır (kural yoksa 4-8 sn, varsa iki katı).
 
+### Paralel ajanlar ve profiller
+
+```sh
+export BRAVE_OWNER=research
+a=$(brave open https://example.org --id-only)
+b=$(brave open https://example.com --id-only)
+brave "$a" group "$b"
+brave "$a" ax -q link
+brave "$a" metrics
+brave "$a" ungroup "$b"
+brave "$a" handoff
+```
+
+İsimli ajan yalnızca kendi açtığı sekmeleri ve bunların açtığı pencereleri görüp yönetir. `handoff` sekmeyi açık bırakıp kullanıcıya devreder. `close --agents` yalnızca çağıranın sekmelerini kapsar. Bu özellik yanlışlıkla başka sekmeye müdahaleyi önler. Çerezler, indirmeler, hız kuralları ve genel ağ kuralları ortaktır. Gruplama aynı penceredeki sabitlenmemiş ajan sekmelerinde çalışır.
+
+Birden fazla Brave profili için her profilde Bridge eklentisinin seçeneklerinden ayrı bir etiket belirle. En fazla birini boş bırak. `BRAVE_PROFILE=work brave status` ile etiketi seç. İlgili profilde eklenti çalışıyor olmalı. Sekme kimlikleri profile özeldir.
+
+Güvenilir girdi etkinse `ax` üst belgedeki erişilebilirlik rollerini, adları ve durumları verir. İşlem yapılacak ref’ler için `read` kullan. `metrics` DOM düğümü sayısı ve JS bellek kullanımı dahil Chromium sayaçlarının anlık değerlerini döndürür.
+
 ## Kaynak kullanımı
 
 Tek bir Mac'te ölçüldü:
@@ -236,7 +255,7 @@ On birinci tur (Kasım 2026) iki oturumdan çıktı. Kabuk komutlarını bir Jav
 - brave'in henüz girmediği bir sitenin ilk yüklenişinde açılan iletişim kutuları Brave'in kendisinindir ve çağrıları 20 sn bekletir. `dialog` bunları Erişilebilirlik üzerinden yanıtlar, ama yalnızca o sekmede bir çağrı zaman aşımına uğradıktan sonra; bu yüzden görünen sekmedeki bir kutu önce bir kez 20 sn bekletebilir. Bu yol Brave'de sınanmadı.
 - Özel bir prompt yanıtı yalnızca aynı kökenli çerçevelere ulaşır; diğerleri için çerçeve ref'i kullan.
 - XHR route'ları istek başlığı silmez ve yanıt başlıklarını değiştirmez.
-- Ajanlar tek bir daemon'u paylaşır; birden fazla yeni sekme açıkken sekme kimliğini başa yazmalı (ya da `BRAVE_TAB` kullanmalı).
+- Bir profil tek daemon kullanır. Paralel çalışan her ajana farklı bir `BRAVE_OWNER` ver. Aynı ajanın birden fazla sekmesi varsa kimliklerini kullan.
 - Düz `route` yalnızca sekmenin kendi fetch/XHR isteklerini sayfanın içinde yakalar (Worker, `sendBeacon` ve `EventSource` kapsanmaz). Brave, bu Mac'ten sunulmayan bir sayfanın `http://127.0.0.1`'den yükleme yapmasına izin vermez; bu yüzden taklit yanıtını eklenti alır ve sayfaya verir (fetch ve eşzamansız XHR; eşzamanlı XHR bunun yerine taklit sunucusuna yönlendirilir, bu da yalnızca bu Mac'ten sunulan sayfalarda çalışır). Betikler, stiller, görseller, çerçeveler ve sayfalar `--global` ister; o da `unroute`'a, yönlendiren sekme kapanana ya da daemon durana kadar kullanıcınınkiler dahil bütün sekmelerde geçerlidir. Gecikmesi ve ek başlığı olmayan, 64 KB'a kadar düz bir 200 olan `--global` taklidi kurala `data:` adresi olarak konur ve her yerde çalışır; diğer `--global` taklitleri `127.0.0.1`'den yanıtlanır ve yalnızca bu Mac'ten sunulan sayfalarda çalışır (sonuç bunu söyler). Düz route'lar da daemon ile biter (`brave stop`, yeni derleme için yeniden başlatma, 30 dakika komutsuz kalma): daemon çıkarken onları temizler, ondan haber alamayan sayfa en geç 37 dakikada bırakır ve sekmeye yapılan bir sonraki brave çağrısı artık arkasında durulmayanları hemen kaldırır. `--global` ile bir `--block`, çakışan bir taklidi yener; `--doc` sayfası taklidin origin'ini taşır, sitenin çerezleri olmadan. Worker'lar, service worker'lar ve WebSocket iletileri taklit edilmez.
 - `logs`, metin ve JSON yanıt gövdelerinin ilk 4000 karakterini tutar; akış yanıtlarında (`text/event-stream`, NDJSON) hiçbiri tutulmaz. Konsol nesneleri tam JSON olarak değil, kısa bir önizleme olarak gösterilir (3 düzey, 10 anahtar ya da öğe). Ajan sekmelerinde konsol kaydı sayfa yüklenmeye başladığında devreye girer. İlk betiklerin iletileri kaçabilir. Diğer sekmelerde kayıt ilk kullanımla başlar. Dokunulan sekme kancayı aynı sitedeki yüklemelerde de korur ve orada DevTools konsol satırlarını `main.js`'e bağlar.
 - `record` tek sekmede tek siteyi kapsar; zengin metin editörlerini ve parola değerlerini kaydetmez.
@@ -253,7 +272,7 @@ On birinci tur (Kasım 2026) iki oturumdan çıktı. Kabuk komutlarını bir Jav
 - Güvenilir girdi sayfaya ve doğrudan içindeki çerçevelere ulaşır, çerçeve içindeki çerçevelere ulaşmaz. Başka bir öğenin örttüğü hedefler, onay kutuları, seçim listeleri ve seçiciler sayfa içi olay alır (`--cdp` ile: hata); `--cdp` verilmedikçe `scroll` ve `drag` de öyle. Dosya ya da renk girdisine tıklama reddedilir, çünkü gerçek tıklama sistem paneli açar. Yeni sekme bağlantısını brave kendisi, arka planda açar; güvenilir tıklamadan sonra pencere açan bir sayfa betiği Brave'i yaklaşık yarım saniye öne getirir, sonra içinde olduğun uygulama geri gelir. `--background` ile, açılır pencere ya da yeni pencere isteyen tıklama eskisi gibi reddedilir ve ileti `--background` olmadan yinelemeyi söyler.
 - Brave Shields: parmak izi koruması sayfanın bildirdiği değerleri (`outerWidth`, `outerHeight`, ekran konumu, canvas) rastgeleleştirir; brave'in çalıştırdığı betikler için de. De-AMP, debouncing ve izleme parametrelerinin silinmesi, yüklemenin vardığı adresi istenenden farklı yapabilir.
 - `text` kipi bağlantı metinlerini ve veri tablosu hücrelerini kırpar (200 karakter, 60 satır); karmaşık tablolarda düzen bozulabilir. Sayfa düzeni için kullanılan tablolar metin olarak okunur.
-- Hata ayıklayıcı yalnızca girdi için kullanılır ve uzantı yalnızca girdi yöntemlerini geçirir. Her isteğin yanıt gövdesi onunla okunmaz.
+- Hata ayıklayıcı girdi, ekran görüntüsü, erişilebilirlik ağacı ve performans sayaçlarını destekler. Tüm ağ yanıtlarının gövdelerini kaydetmez.
 
 ## Geliştirme
 

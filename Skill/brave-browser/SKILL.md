@@ -62,3 +62,4 @@ The files below sit in `references/` next to this one. **Before you start a task
 - Dark mode, reduced motion or print styles, a page without network → `emulation.md`
 - Cookies, localStorage, saving or restoring a login, PDF, drop zones, whole-page screenshots, video → `storage-and-files.md`
 - The extension is not connected or may not run scripts, `file://` pages, cut output, exit codes → `troubleshooting.md`
+- Parallel agents, profile labels, tab groups, handoff, AX, metrics, JSON batch and MCP → `automation.md`

@@ -21,7 +21,7 @@ func jsonString(_ value: Any) -> String {
 }
 
 final class Tools {
-    static let names: Set = ["tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate", "network", "video"]
+    static let names: Set = ["ax", "metrics", "tabs", "navigate", "read", "table", "act", "js", "screenshot", "logs", "locator", "highlight", "route", "storage", "cookies", "record", "emulate", "network", "video"]
 
     /// A tab we know about. `id` is ours and stable; `pos` is where Brave has it now.
     private struct Tab {
@@ -108,7 +108,7 @@ final class Tools {
     /// One line for `brave status`.
     func status() -> String {
         let ext = bridge.ready() ? "extension connected (port \(bridge.port))" : "extension NOT connected: " + bridge.downReason
-        var notes = ""
+        var notes = Paths.profile.isEmpty ? "" : " · profile " + Paths.profile
         if bridge.connected, let info = (try? bridge.call("info", timeout: 3))?["ok"] as? [String: Any] {
             if info["userScripts"] as? Bool == false { notes += " · it may not run scripts: turn on Allow User Scripts in its Details at brave://extensions" }
             if info["private"] as? Bool == false { notes += " · private windows off (Allow in Private, same page)" }
@@ -144,10 +144,17 @@ final class Tools {
     }
     private var synced = false
     /// Tab used when a call does not name one.
-    private var current: Int?
+    var owners = TabOwners()
+    private var current: Int? {
+        get { owners.current }
+        set { owners.current = newValue }
+    }
     /// Set once the default tab went away; from then on calls must name a tab rather than
     /// fall back to whatever the user happens to be looking at.
-    private var defaultLost = false
+    private var defaultLost: Bool {
+        get { owners.defaultLost }
+        set { owners.defaultLost = newValue }
+    }
     /// Tabs opened with tabs new. Several agents can share this daemon; once more than one
     /// of these is open, "the last tab used" may be another agent's, so calls must name a tab.
     private var opened = Set<Int>()
@@ -222,6 +229,16 @@ final class Tools {
     private func dispatch(_ name: String, _ a: [String: Any]) throws -> [Content] {
         switch name {
         case "tabs": return [.text(try tabsTool(a))]
+        case "ax", "metrics":
+            let id = try resolve(a)
+            if let why = cdpDown() { throw ToolError(why) }
+            var text = ""
+            try guardedOp(id) { pos, e in
+                guard let reply = try brave.inspect(pos, e, name, a) else { return false }
+                text = reply
+                return true
+            }
+            return [.text(text)]
         case "navigate": return [.text(try navigate(a))]
         case "read": return [.text(try page("read", a, ["mode", "query", "ref", "selector", "full", "diff", "max_chars", "offset"]))]
         case "table": return [.text(try page("table", a, ["ref", "selector", "rows", "json", "max_chars", "offset"]))]
@@ -492,13 +509,14 @@ final class Tools {
             if v.count == 3, let id = v[0] as? Int, let u = v[1] as? String, let h = v[2] as? String { restored.append((id, u, h)) }
         }
         opened.formUnion(j["o"] as? [Int] ?? [])
+        owners.restore(j["owners"] as? [String: String] ?? [:], opened: opened)
         shown.formUnion(j["s"] as? [Int] ?? [])
     }
 
     private func saveState() {
         // A private tab's address stays off the disk.
         let h = tabs.values.compactMap { t in t.handle.map { [t.id, t.priv ? "" : t.url, $0] as [Any] } }
-        let s = jsonString(["h": h, "o": opened.filter { tabs[$0] != nil }.sorted(), "s": shown.filter { tabs[$0] != nil }.sorted()])
+        let s = jsonString(["h": h, "owners": owners.saved(opened), "o": opened.filter { tabs[$0] != nil }.sorted(), "s": shown.filter { tabs[$0] != nil }.sorted()])
         pushAgents()
         guard s != savedState else { return }
         savedState = s
@@ -575,6 +593,7 @@ final class Tools {
         for x in xids {
             guard let nid = tabs.values.first(where: { $0.xid == x && $0.priv == source.priv })?.id, !opened.contains(nid) else { continue }
             opened.insert(nid)
+            owners.add(nid)
             saveState()
             let (text, _, status) = waitLoad(nid, marked: false, from: "about:blank", timeout: 10, grace: 4)
             let page = (try? passCheck(nid, text, status)) ?? text
@@ -675,6 +694,7 @@ final class Tools {
         let pw = Set(result.values.filter(\.priv).map(\.pos.wid))
         for (k, t) in result where !t.priv && pw.contains(t.pos.wid) { result[k]?.priv = true }
         tabs = result
+        owners.retain(Set(result.keys))
         order = slot.compactMap { $0 }
         if seen {
             seenURL.formUnion(result.keys)
@@ -692,11 +712,11 @@ final class Tools {
 
     /// Closes tabs opened with `open` that no call has named for `limit` seconds, except
     /// visible ones in the user's windows and ones brought forward with `show`. Returns "tN url" for each closed tab.
-    func reap(olderThan limit: TimeInterval) -> [String] {
+    func reap(olderThan limit: TimeInterval, scoped: Bool = false) -> [String] {
         guard !opened.isEmpty, (try? sync()) != nil else { return [] }
         let now = Date()
         var closed: [String] = []
-        for id in opened.sorted() {
+        for id in opened.sorted() where !scoped || owners.permits(id) {
             guard let t = tabs[id] else { continue }
             // A visible tab is the user's view, unless its window holds only agent tabs (open --window).
             let ownWindow = !tabs.values.contains { $0.pos.wid == t.pos.wid && !opened.contains($0.id) }
@@ -718,6 +738,7 @@ final class Tools {
 
     private func resolve(_ a: [String: Any]) throws -> Int {
         _ = brave  // notices an extension reconnect before any position is used
+        if !owners.active.isEmpty && !restoreLoaded { try sync() }
         if let raw = a["tab"] {
             let s = "\(raw)"
             guard let id = Int(s.hasPrefix("t") ? String(s.dropFirst()) : s) else {
@@ -731,15 +752,22 @@ final class Tools {
                 if current == nil { defaultLost = true }
                 throw gone(id)
             }
+            guard owners.permits(id) else { throw ToolError("Tab t\(id) is outside this owner. Use brave tabs or open a new tab.", kind: "owner") }
             current = id
             defaultLost = false
             return id
         }
         opened = opened.filter { tabs[$0] != nil }
-        if opened.count > 1 {
-            throw ToolError("Several tabs opened here are open (\(opened.sorted().map { "t\($0)" }.joined(separator: ", "))); put the tab id first: brave t3 <verb> (or set BRAVE_TAB=t3).")
+        let mine = opened.filter { owners.permits($0) }
+        if mine.count > 1 {
+            throw ToolError("Several tabs opened here are open (\(mine.sorted().map { "t\($0)" }.joined(separator: ", "))); put the tab id first: brave t3 <verb> (or set BRAVE_TAB=t3).")
+        }
+        if !owners.active.isEmpty, current == nil {
+            if let id = mine.first { return try resolve(["tab": "t\(id)"]) }
+            throw ToolError("This owner has no default tab. Use brave open or name a tab.", kind: "owner")
         }
         if let c = current {
+            guard owners.permits(c) else { throw ToolError("Tab belongs to another owner", kind: "owner") }
             callTab = c
             if tabs[c] != nil, tabs[c]?.xid == nil { try sync(); relisted = true } else { try relistOnce() }
             guard tabs[c] != nil else { throw gone(c) }
@@ -747,7 +775,7 @@ final class Tools {
         }
         if defaultLost { throw ToolError("The default tab was closed; put a tab id first (ids from `brave tabs`).") }
         try sync()
-        guard let front = order.first(where: { tabs[$0]?.visible == true }) else { throw ToolError("Brave has no open tab; use `brave open <url>`.") }
+        guard let front = order.first(where: { tabs[$0]?.visible == true && owners.permits($0) }) else { throw ToolError("Brave has no open tab; use `brave open <url>`.") }
         current = front
         callTab = front
         return front
@@ -1155,14 +1183,14 @@ final class Tools {
             if order.isEmpty { return "(no tabs)" }
             var lines: [String] = []
             var lastWid: Int?
-            for id in order {
+            for id in order where owners.permits(id) {
                 guard let t = tabs[id] else { continue }
                 if let lastWid, lastWid != t.pos.wid { lines.append("-- another window --") }
                 lastWid = t.pos.wid
                 let s = sleeping(t.url)
                 lines.append("t\(id)\(t.visible ? "*" : "")\(opened.contains(id) ? " (agent)" : "")\(t.priv ? " (private)" : "")\(s != nil ? " (sleeping)" : "") \(clip(s?.title ?? t.title, 60)) | \(clip(s?.url ?? t.url, 120))")
             }
-            return lines.joined(separator: "\n")
+            return lines.isEmpty ? "(no tabs)" : lines.joined(separator: "\n")
         case "new":
             var url = a["url"] as? String ?? ""
             try noFile(url)
@@ -1208,6 +1236,7 @@ final class Tools {
             callTab = id
             defaultLost = false
             opened.insert(id)
+            owners.add(id)
             saveState()
             var loaded = ""
             if !url.isEmpty {
@@ -1246,9 +1275,29 @@ final class Tools {
             try sync()
             shown.insert(id)
             return "selected t\(id)"
+        case "group", "ungroup":
+            guard let ids = a["ids"] as? [String], !ids.isEmpty else { throw ToolError("Name agent tabs.") }
+            try sync()
+            let targets = try ids.map { raw -> Tab in
+                guard let id = Int(raw.dropFirst()), let tab = tabs[id], tab.xid != nil,
+                      opened.contains(id), owners.permits(id) else { throw ToolError("Expected an agent tab of this owner: \(raw)") }
+                return tab
+            }
+            guard Set(targets.map { $0.pos.wid }).count == 1 else { throw ToolError("Group tabs in one window.") }
+            let remove = a["action"] as? String == "ungroup"
+            _ = try bridge.call("group", ["ids": targets.compactMap(\.xid), "w": targets[0].pos.wid, "remove": remove])
+            try sync()
+            return (remove ? "ungrouped " : "grouped ") + ids.joined(separator: ", ")
+        case "handoff":
+            let id = try resolve(a)
+            guard opened.remove(id) != nil else { throw ToolError("Only agent tabs can be handed off.") }
+            owners.release(id)
+            shown.remove(id)
+            lastUse[id] = nil
+            return "handed off t\(id)"
         case "closeagents":
-            let closed = reap(olderThan: 0)
-            let kept = opened.filter { tabs[$0] != nil }.sorted().map { "t\($0)" }
+            let closed = reap(olderThan: 0, scoped: true)
+            let kept = opened.filter { tabs[$0] != nil && owners.permits($0) }.sorted().map { "t\($0)" }
             return (closed.isEmpty ? "no agent tabs to close" : "closed " + closed.map { String($0.prefix { $0 != " " }) }.joined(separator: ", "))
                 + (kept.isEmpty ? "" : "\n\u{1E}kept \(kept.joined(separator: ", ")) (on screen or shown; close them by id)")
         case "resize":

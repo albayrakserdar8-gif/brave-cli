@@ -39,8 +39,16 @@ const chrome = {
   }
 };
 const source = fs.readFileSync('Extension/bridge/background.js', 'utf8');
-const {ops, agentTabs} = vm.runInNewContext(source + '\n;({ops,agentTabs})', {chrome, TextEncoder, setInterval() {}, setTimeout, clearTimeout, performance});
+const {ops, agentTabs, axText} = vm.runInNewContext(source + '\n;({ops,agentTabs,axText})', {chrome, TextEncoder, setInterval() {}, setTimeout, clearTimeout, performance});
 (async () => {
+  const tree = [
+    {nodeId:'a',childIds:['b'],role:{value:'RootWebArea'}},
+    {nodeId:'b',role:{value:'button'},name:{value:'Go'},value:{value:'secret'},properties:[{name:'disabled',value:{value:true}}]}
+  ];
+  assert.equal(axText(tree, {query:'go'}), '  button "Go" disabled=true');
+  assert.equal(axText(tree, {max_chars:4}), 'Root\n\x1emore: --offset 4');
+  assert.equal(axText(tree, {offset:4,max_chars:0}), 'WebArea\n  button "Go" disabled=true');
+  await assert.rejects(ops.group({ids:[7],w:2}, 1), /agent tabs/);
   const request = {x:7, w:2, width:400, height:600};
   await assert.rejects(ops.resize(request,1));
   await ops.newpriv({url:'https://example.test/'},1);

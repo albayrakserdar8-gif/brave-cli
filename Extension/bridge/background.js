@@ -192,7 +192,7 @@ async function ownBounds() {
 // "started debugging this browser" bar in every window unless Brave was started with
 // --silent-debugger-extension-api; the daemon checks that before it sends this op. Only the
 // methods below are passed on, and no domain is enabled, so a page has little to notice.
-const CDP_OK = /^(Input\.(dispatchMouseEvent|dispatchKeyEvent|insertText)|Emulation\.setFocusEmulationEnabled|Page\.(captureScreenshot|handleJavaScriptDialog|getLayoutMetrics))$/;
+const CDP_OK = /^(Accessibility\.getFullAXTree|Performance\.getMetrics|Input\.(dispatchMouseEvent|dispatchKeyEvent|insertText)|Emulation\.setFocusEmulationEnabled|Page\.(captureScreenshot|handleJavaScriptDialog|getLayoutMetrics))$/;
 const dbg = new Map();     // tab id -> { port, timer }: tabs the debugger is attached to
 const dbgGone = new Map(); // tab id -> why Brave detached it (canceled_by_user, target_closed)
 async function dbgOff(id) {
@@ -211,7 +211,49 @@ if (chrome.debugger) chrome.debugger.onDetach.addListener((src, reason) => {
   cap(dbgGone, 50);
 });
 
+// Flatten only useful AX fields. Avoid returning raw node attributes, field values,
+// or backend ids that could be mistaken for the page agent's clickable references.
+function axText(nodes, m) {
+  const query = (m.query || '').toLowerCase(), lines = [], depth = new Map();
+  for (const node of nodes) {
+    const level = depth.get(node.nodeId) || 0;
+    const role = node.role?.value, name = node.name?.value || '';
+    const show = !node.ignored && role && !['none', 'InlineTextBox'].includes(role) && (role !== 'generic' || name);
+    for (const child of node.childIds || []) depth.set(child, Math.min(24, level + (show ? 1 : 0)));
+    if (!show) continue;
+    const states = (node.properties || []).filter(p => ['checked', 'selected', 'expanded', 'disabled', 'required', 'level'].includes(p.name))
+      .map(p => ' ' + p.name + '=' + p.value?.value).join('');
+    const line = role + (name ? ' ' + JSON.stringify(name) : '') + states;
+    if (line.toLowerCase().includes(query)) lines.push('  '.repeat(level) + line);
+  }
+  const chars = Array.from(lines.join('\n')), start = m.offset || 0;
+  const end = start + (m.max_chars ?? 6000);
+  if (m.max_chars !== 0 && end < chars.length)
+    return chars.slice(start, end).join('') + '\n\x1emore: --offset ' + end;
+  return chars.slice(start).join('');
+}
+
 const ops = {
+  async group(m, port) {
+    const ids = m.ids;
+    if (!ids.length || !ids.every(id => agentTabs.get(port)?.has(id))) throw new Error('Expected agent tabs');
+    const tabs = await Promise.all(ids.map(id => chrome.tabs.get(id)));
+    if (tabs.some(t => t.windowId !== m.w || t.pinned)) throw new Error('Only unpinned agent tabs in one window can be grouped');
+    if (m.remove) await chrome.tabs.ungroup(ids);
+    else await chrome.tabs.group({tabIds: ids, createProperties: {windowId: m.w}});
+    return {ok: 1};
+  },
+  async inspect(m, port) {
+    if (m.kind !== 'ax' && m.kind !== 'metrics') throw new Error('Unknown probe');
+    const ax = m.kind === 'ax';
+    const r = await ops.cdp({...m, cmds: [{m: ax ? 'Accessibility.getFullAXTree' : 'Performance.getMetrics'}], ms: false}, port);
+    if (r.stale) return r;
+    if (r.fail) throw new Error(r.fail);
+    if (ax) return {ok: axText(r.ok[0].nodes, m)};
+    const metrics = r.ok[0].metrics;
+    if (!metrics?.length) throw new Error('No performance counters available');
+    return {ok: JSON.stringify(Object.fromEntries(metrics.map(v => [v.name, v.value])))};
+  },
   async tabs() {
     // Popup windows too: a tab brave made narrower than Brave's 500 px minimum lives in one.
     const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal', 'popup'] });
@@ -411,7 +453,11 @@ const ops = {
         if (c.w) await new Promise((r) => setTimeout(r, Math.min(+c.w || 0, 2000)));
         if (c.m === 'Emulation.setFocusEmulationEnabled') focus = !!(c.p && c.p.enabled);
         const t0 = performance.now();
-        const r = await send(c.m, c.p);
+        const metrics = c.m === 'Performance.getMetrics';
+        if (metrics) await send('Performance.enable');
+        let r;
+        try { r = await send(c.m, c.p); }
+        finally { if (metrics) await send('Performance.disable'); }
         out.push(m.ms ? { ms: Math.round(performance.now() - t0), r } : r);
       }
     } catch (e) { fail = String((e && e.message) || e); }
@@ -490,10 +536,13 @@ function connect(port) {
     try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (!st.ok) {
       if (m.hello) {
+        const config = await chrome.storage.local.get('profile').catch(() => null);
+        if (!config || (config.profile || '') !== (m.profile || '')) { ws.close(); return; }
+        const scope = config.profile ? config.profile + ':' : '';
         if (!(await getToken())) { ws.close(); return; }
         const mine = nonce();
-        st.expect = await hmac('srv:' + mine);
-        ws.send(JSON.stringify({ auth: await hmac('ext:' + m.n), n: mine }));
+        st.expect = await hmac('srv:' + scope + mine);
+        ws.send(JSON.stringify({ auth: await hmac('ext:' + scope + m.n), n: mine }));
       } else if (m.auth && st.expect) {
         if (m.auth === st.expect) { st.ok = true; authed.add(ws); }
         else { token = null; ws.close(); }

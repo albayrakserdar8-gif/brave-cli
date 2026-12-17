@@ -148,6 +148,25 @@ How it behaves:
 - **Bot checks.** `open`, `go` and `wait --load` recognise check pages (Cloudflare "Just a moment…", PerimeterX, captchas) and wait up to 20 s for them to pass by themselves; the result then describes the real page. A check that stays is an error naming the tab, so you can show it and solve it, then `wait --load`. A block page (Cloudflare's "Sorry, you have been blocked", "Access denied" with HTTP 403) is not a check: `go`, `open`, `wait --load`, and a `click` or `js` that loads one, fail at once with `blocked`, and further loads and reloads of that site are refused for 15 minutes (`brave rate SITE reset` ends that; back and forward still work). brave does not try to get around blocks: no fingerprint changes, no retries.
 - **Pacing.** `brave rate SITE 8-14` (or `go --delay 8-14`) spaces page loads on a site. The daemon hands out time slots and the command waits for its own, so several agents on one site queue up and the daemon stays free. A site without a rule gets 2-4 s between loads (the first load goes at once; `localhost` and `127.*` are exempt, `--delay 0` skips it). A bot check or a 429/503 answer slows the site down for the session (4-8 s without a rule, else double).
 
+### Parallel agents and profiles
+
+```sh
+export BRAVE_OWNER=research
+a=$(brave open https://example.org --id-only)
+b=$(brave open https://example.com --id-only)
+brave "$a" group "$b"
+brave "$a" ax -q link
+brave "$a" metrics
+brave "$a" ungroup "$b"
+brave "$a" handoff
+```
+
+A named owner sees and controls only its own new tabs and their popups. `handoff` leaves the tab open for the user. `close --agents` stays within the caller’s owner. This prevents accidental interference. Cookies, downloads, rate rules and global routes still span owners. Groups require unpinned agent tabs in one window.
+
+For separate Brave profiles, set a unique label in each Bridge extension’s Options. Leave at most one blank. Use `BRAVE_PROFILE=work brave status` to select a label. Each profile needs its own running extension. Tab IDs are local to the profile.
+
+With trusted input available, `ax` prints the top document’s accessibility roles, names and states. Use `read` for actionable refs. `metrics` returns a snapshot of Chromium performance counters, including DOM nodes and JS heap bytes.
+
 ## Resource use
 
 Measured on one Mac:
@@ -234,7 +253,7 @@ An eleventh round (November 2026) came from two sessions. Agents in a harness th
 - Dialogs during the first load of a site brave has not touched yet are Brave's own and block calls for 20 s. `dialog` answers them via Accessibility, but only after a call has timed out on that tab, so one on a visible tab can cost one 20 s wait first. This path is untested in Brave.
 - A custom prompt answer reaches only same-origin frames; use a frame ref for the others.
 - XHR routes do not delete request headers or override response headers.
-- Agents share one daemon, so they must put the tab id first (or set `BRAVE_TAB`) once more than one new tab is open.
+- A profile shares one daemon. Give each parallel agent a distinct `BRAVE_OWNER`. Use tab IDs if an owner has multiple tabs.
 - A plain `route` covers only the tab's own fetch/XHR, intercepted in the page (Workers, `sendBeacon` and `EventSource` are not covered). Brave keeps a page that is not served from this Mac from loading `http://127.0.0.1`, so a mock's answer is fetched by the extension and handed to the page (fetch and async XHR; a synchronous XHR is redirected to the mock server instead, which works only on pages served from this Mac). Scripts, styles, images, frames and pages need `--global`, which applies to every tab, the user's too, until `unroute`, the routing tab closes or the daemon stops. A `--global` mock that is a plain 200 without delay or extra headers, up to 64 KB, is put into the rule as a `data:` URL and works everywhere; any other `--global` mock is answered from `127.0.0.1` and works only for pages served from this Mac (the result says so). Plain routes end with the daemon too (`brave stop`, a restart for a new build, 30 min without commands): it clears them on exit, a page that stops hearing from it drops them within 37 min, and the next brave call to the tab drops any it no longer stands behind. With `--global`, a `--block` beats an overlapping mock, and a `--doc` page has the mock's origin, without site cookies. Workers, service workers and WebSocket messages are not mocked.
 - `logs` keeps the first 4000 characters of text and JSON response bodies; streamed responses (`text/event-stream`, NDJSON) keep none. Console objects are shown as a short preview (3 levels, 10 keys or items), not full JSON. Agent tabs start console capture at page commit and can miss early inline messages. Other tabs start on first use and retain native console locations until then. A touched tab keeps the hook across same-site loads, and there DevTools attributes console lines to `main.js`.
 - `record` covers one site in one tab, and does not record rich-text editors or password values.
@@ -251,7 +270,7 @@ An eleventh round (November 2026) came from two sessions. Agents in a harness th
 - Trusted input reaches the page and frames directly in it, not frames inside frames. Targets covered by another element, checkboxes, selects and pickers get in-page events (with `--cdp`: an error), as do `scroll` and `drag` unless `--cdp` is given. A click on a file or colour input is refused, since a real one opens a system panel. A new-tab link is opened by brave itself, in the background; a page script that opens a window after a trusted click brings Brave forward for about half a second before the app you were in comes back. With `--background`, a click that asks for a popup or a new window is refused as before, and the message says to repeat it without `--background`.
 - Brave Shields: fingerprinting protection randomizes values a page reports (`outerWidth`, `outerHeight`, screen position, canvas), also to scripts brave runs. De-AMP, debouncing and the removal of tracking parameters can make the address a load ends on differ from the one asked.
 - `text` mode trims link text and data-table cells (200 chars, 60 rows); complex tables may lose layout. Tables used for page layout are read as text.
-- The debugger is used for input only, and only the input methods are let through by the extension. Reading the response body of every request through it is not done.
+- The debugger supports input, screenshots, AX and metrics. It does not capture every network response body.
 
 ## Development
 

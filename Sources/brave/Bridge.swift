@@ -130,7 +130,7 @@ final class Bridge {
         c.start(queue: q)
         let n = Bridge.random(16)
         receive(c, nonce: n, authed: false)
-        send(c, ["hello": 1, "n": n])
+        send(c, ["hello": 1, "n": n, "profile": Paths.profile])
     }
 
     private func drop(_ c: NWConnection) {
@@ -152,7 +152,7 @@ final class Bridge {
             if let data, let m = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
                 if !ok {
                     // Handshake: the extension signs our nonce; we sign its nonce back.
-                    guard let auth = m["auth"] as? String, auth == self.hmac("ext:" + nonce),
+                    guard let auth = m["auth"] as? String, auth == self.hmac(Self.proof("ext", nonce)),
                           let theirs = m["n"] as? String else {
                         log("extension failed authentication; check ~/.config/brave-cli/token")
                         c.cancel()
@@ -161,7 +161,7 @@ final class Bridge {
                     ok = true
                     if self.conns.isEmpty { log("extension connected on port \(self.port)"); self.gen += 1 }
                     self.conns.append(c)
-                    self.send(c, ["auth": self.hmac("srv:" + theirs)])
+                    self.send(c, ["auth": self.hmac(Self.proof("srv", theirs))])
                 } else if let id = m["id"] as? Int, let p = self.pending[id], p.via === c {
                     self.pending[id] = nil
                     p.box.value = m
@@ -179,6 +179,12 @@ final class Bridge {
     }
 
     // MARK: token
+
+    // Named profiles sign different challenges in both directions. Old workers
+    // can still answer the default daemon, but cannot satisfy a named daemon.
+    static func proof(_ side: String, _ nonce: String, profile: String = Paths.profile) -> String {
+        side + ":" + (profile.isEmpty ? "" : profile + ":") + nonce
+    }
 
     private func hmac(_ s: String) -> String {
         let mac = HMAC<SHA256>.authenticationCode(for: Data(s.utf8), using: SymmetricKey(data: token))

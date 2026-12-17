@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Brave CLI Bridge",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Lets the local brave command (brave-cli) read and drive Brave tabs for coding agents.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuHXES1Yvlwt/cv3REm6AYeY+GeZ9uRIQgDKdOZCBna9bT8doExdZbQmyrF+3fV1XSmcWfDSmMOQ9gRjNTcACFPXFObxh43ozBOUFQAGjS14snWN0/qcv4CSDhiDx0j75xrfvDWrfTbavRvmqnjWDZB2JwjCwAn71W88TllScwtmUrHXbsX2M3PV6uChzkN67I4NMRC5DEnqU7NMli/CcKCRFRxJ9JE4f9jNVoeqvIhJtYfQ1EnI41ielQEoUIeNjd+IxKmpkJliMR/8APRo4j54UFVK0C0jJcQnHSiStuRUepcSuf1q19w4pdfPBq/7Dh8HUqc998NDeEuQHyhSiXwIDAQAB",
   "minimum_chrome_version": "135",
   "incognito": "spanning",
   "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
   "permissions": [
+    "storage",
     "tabs", "scripting", "userScripts", "webNavigation", "webRequest", "nativeMessaging",
     "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "cookies", "downloads", "alarms", "debugger"
   ],

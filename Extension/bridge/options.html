@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Brave CLI Bridge • Profile</title>
+<style>
+body { color-scheme:light dark; background:Canvas; color:CanvasText; font:16px/1.5 system-ui; max-width:36rem; margin:10vh auto; padding:1rem }
+input,button {font:inherit; padding:.4rem}
+</style>
+<h1>Brave CLI Bridge</h1>
+<form>
+<label for="profile">Profile label for this Brave profile</label>
+<p>Use a different label for each profile. Leave one blank for the default. Use up to 16 lowercase letters and digits, starting with a letter. Saving reconnects the extension.</p>
+<input id="profile" maxlength="16" pattern="[a-z][a-z0-9]{0,15}" autocomplete="off" disabled>
+<button disabled>Save</button>
+</form>
+<p role="status"></p>
+<script src="options.js"></script>
+</html>

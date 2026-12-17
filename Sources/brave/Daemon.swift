@@ -3,7 +3,12 @@ import Foundation
 
 /// Where the daemon keeps its socket, lock and log. `BRAVE_CLI_HOME` overrides it (tests).
 enum Paths {
-    static let dir = ProcessInfo.processInfo.environment["BRAVE_CLI_HOME"] ?? NSHomeDirectory() + "/.config/brave-cli"
+    static let profile = ProcessInfo.processInfo.environment["BRAVE_PROFILE"] ?? ""
+    static func validProfile(_ s: String) -> Bool {
+        s.isEmpty || s.wholeMatch(of: #/[a-z][a-z0-9]{0,15}/#) != nil
+    }
+    static let root = ProcessInfo.processInfo.environment["BRAVE_CLI_HOME"] ?? NSHomeDirectory() + "/.config/brave-cli"
+    static let dir = profile.isEmpty ? root : root + "/p-" + profile
     static var sock: String { dir + "/sock" }
     static var lock: String { dir + "/daemon.lock" }
     static var log: String { dir + "/daemon.log" }
@@ -174,6 +179,10 @@ final class Daemon {
             quit()
             return ["restart": true]
         }
+        let owner = m["owner"] as? String ?? ""
+        guard TabOwners.valid(owner) else { return ["ok": false, "text": "invalid owner"] }
+        tools.owners.active = owner
+        defer { tools.owners.active = "" }
         if tool == "status" { return ["ok": true, "text": tools.status()] }
         let args = m["args"] as? [String: Any] ?? [:]
         // Pacing: the client asks for a slot before navigating and sleeps itself.

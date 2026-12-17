@@ -7,7 +7,7 @@
 BIN="$(cd "$(dirname "${1:-.build/release/brave}")" && pwd)/$(basename "${1:-.build/release/brave}")"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # The real daemon and config: a separate daemon would fight it for the extension connection.
-unset BRAVE_CLI_HOME BRAVE_TAB
+unset BRAVE_CLI_HOME BRAVE_TAB BRAVE_OWNER
 base=${TMPDIR:-/tmp}
 tmp=$(mktemp -d "${base%/}/brave-live.XXXXXX")
 fail=0 nok=0 nfail=0 nskip=0
@@ -977,5 +977,10 @@ j 'setTimeout(function(){ location.href = "blocked.html" }, 50); return "x"'
 errs "js that leads to a block page exits 1" 1 "the script navigated → t"
 "$BIN" rate 127.0.0.1 reset >/dev/null 2>&1
 
+if python3 "$DIR/owners.py" "$BIN" "$URL"; then
+  ok "owner defaults, isolation, group, probes, batch and handoff"
+else
+  bad "owner defaults, isolation, group, probes, batch and handoff"
+fi
 echo "$nok ok, $nfail failed, $nskip skipped in ${SECONDS} s"
 exit $fail

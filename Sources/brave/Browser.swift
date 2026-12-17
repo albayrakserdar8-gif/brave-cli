@@ -177,6 +177,17 @@ final class ExtBrowser {
         return (list.map { (xid: $0.0, wid: $0.1, opener: $0.2, url: $0.3) }, n)
     }
 
+    /// A read-only probe. Keep the full AX response inside the worker.
+    func inspect(_ tab: TabRef, _ e: Expect, _ kind: String, _ args: [String: Any]) throws -> String? {
+        var m = at(tab, e)
+        m["kind"] = kind
+        for k in ["query", "max_chars", "offset"] { m[k] = args[k] }
+        let r = try bridge.call("inspect", m)
+        if r["stale"] != nil { return nil }
+        guard let text = r["ok"] as? String else { throw ToolError("No response to \(kind)") }
+        return text
+    }
+
     /// One gesture through the extension's debugger session (`Cdp`): the answers, and `fail` when
     /// a command was refused or not answered. nil: the tab moved (re-sync and retry).
     func cdp(_ tab: TabRef, _ e: Expect, _ cmds: [[String: Any]], timeout: Int = 6000) throws -> (ok: [[String: Any]], fail: String?)? {

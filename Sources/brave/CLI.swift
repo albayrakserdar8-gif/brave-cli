@@ -14,6 +14,10 @@ enum CLI {
         ("read", "[T] read [-q Q] [--all] [--full] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
         ("text", "[T] text [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]   page as markdown"),
         ("links", "[T] links [-q Q] [--diff] [--ref R] [--sel CSS] [--max N] [--offset K] [-o FILE]"),
+        ("ax", "[T] ax [-q TEXT] [--max N] [--offset K] [-o FILE]   Brave accessibility tree (top document, read-only)"),
+        ("metrics", "[T] metrics                   CDP performance counters as JSON"),
+        ("group", "T group [T…]                  group agent tabs in the same window"),
+        ("ungroup", "T ungroup [T…]                remove agent tabs from their groups"),
         ("table", "[T] table [--sel CSS|--ref R] [--rows CSS] [--max N] [--offset K] [-o FILE]   TSV or --json (whole rows, no --offset)"),
         ("crawl", "T crawl [--next TEXT] [--pages N (5)] [--delay S] [--sel CSS|--rows CSS] [-o FILE]   from this page on: table, next page, repeat"),
         ("click", "[T] click R [--right] [--answer accept|dismiss|TEXT] [--popups] [--os|--background] [--cdp|--synthetic]"),
@@ -46,6 +50,7 @@ enum CLI {
         ("network", "[T] network offline|online | slow MS|fast   the page's fetch/XHR fail, or wait MS before they go"),
         ("video", "[T] video start [-o FILE.mp4] | video stop   record the tab's window (HEVC .mp4, Screen Recording permission, current desktop; switching tabs changes what is recorded)"),
         ("emulate", "[T] emulate dark|light reduced-motion|motion print|screen | emulate off   fake media features for the tab"),
+        ("handoff", "T handoff                     release an agent tab to the user without closing it"),
         ("show", "[T] show                        make the tab visible"),
         ("close", "T close | close --agents   (--agents: every agent tab not on screen)"),
         ("resize", "[T] resize W H               viewport size of a tab you opened (moves it to its own window first)"),
@@ -90,7 +95,7 @@ enum CLI {
         let page: Set = ["query", "ref", "selector", "max_chars", "offset", "diff"]
         let el: Set = ["ref", "selector", "xy", "os"]
         var options: [String: Set<String>] = [
-            "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
+            "ax": ["query", "max_chars", "offset", "out"], "metrics": [], "group": [], "ungroup": [], "tabs": [], "open": ["private", "window", "idonly", "delay"], "downloads": ["wait", "timeout"], "status": [], "stop": [], "relaunch": [], "show": [], "handoff": [], "close": ["agents"], "resize": [], "route": ["status", "body", "ctype", "block", "list", "to", "hq", "hs", "delay", "doc", "global"], "unroute": [], "storage": ["del", "clear", "max_chars"], "cookies": ["del", "clear", "max_chars", "domain"], "state": [], "pdf": ["out"], "drop": ["ref", "selector", "xy", "text"], "record": ["stop", "as"], "video": ["out"], "emulate": [], "network": [], "locator": ["ref", "selector", "xy"], "highlight": ["ref", "selector", "xy", "secs", "hide"], "go": ["delay"],
             "read": page.union(["all", "full", "out"]), "text": page.union(["out"]), "links": page.union(["out"]),
             "table": ["ref", "selector", "rows", "max_chars", "offset", "out"],
             "crawl": ["selector", "rows", "next", "pages", "delay", "out"], "rate": [],
@@ -152,7 +157,7 @@ enum CLI {
         let usage = "usage: brave " + (verbs.first { $0.name == verb }?.usage ?? verb)
         func bad(_ m: String) -> Usage { Usage(msg: m + "\n" + usage) }
         if tab != nil, global.contains(verb) { throw bad("\(verb) takes no tab id") }
-        if tab == nil, verb == "crawl" || verb == "record" || (verb == "close" && !rest.contains("--agents")) { throw bad("\(verb) needs a tab id") }
+        if tab == nil, verb == "handoff" || verb == "crawl" || verb == "record" || (verb == "close" && !rest.contains("--agents")) { throw bad("\(verb) needs a tab id") }
         if tab != nil, verb == "close", rest.contains("--agents") { throw bad("close --agents takes no tab id") }
 
         // Options anywhere; "--" ends them; negative numbers are values (scroll -400).
@@ -280,9 +285,22 @@ enum CLI {
             if f.contains("idonly") { args["idonly"] = true }
             try delay()
             return ("tabs", args, nil)
-        case "show", "close":
+        case "group", "ungroup":
+            guard let tab, pos.allSatisfy(isTab), Set([tab] + pos).count == pos.count + 1 else { throw bad("name distinct agent tabs") }
+            args["action"] = verb
+            args["ids"] = [tab] + pos
+            return ("tabs", args, nil)
+        case "ax", "metrics":
             try noMore()
-            args["action"] = verb == "show" ? "select" : f.contains("agents") ? "closeagents" : "close"
+            if let q = o["query"] { args["query"] = q }
+            try int("max_chars")
+            try int("offset")
+            guard (args["offset"] as? Int ?? 0) >= 0, (args["max_chars"] as? Int ?? 0) >= 0 else { throw bad("limits cannot be negative") }
+            outAll()
+            return (verb, args, o["out"])
+        case "show", "close", "handoff":
+            try noMore()
+            args["action"] = verb == "handoff" ? "handoff" : verb == "show" ? "select" : f.contains("agents") ? "closeagents" : "close"
             return ("tabs", args, nil)
         case "route":
             if f.contains("list") {
