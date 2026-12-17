@@ -22,7 +22,8 @@ install: build
 	@mkdir -p "$(NMH)"
 	@printf '{\n  "name": "com.brave_cli.bridge",\n  "description": "brave-cli: gives the Brave CLI Bridge extension its token",\n  "path": "%s",\n  "type": "stdio",\n  "allowed_origins": ["chrome-extension://kgjaabgfkmkmepajeldfoogcjcofomec/"]\n}\n' "$(BIN)" > "$(NMH_FILE)"
 	@echo "native host → $(NMH_FILE)"
-	@"$(BIN)" --ext reload >/dev/null 2>&1 && echo "extension reloaded" || true
+	@# The daemon of the new build starts with this command and the extension needs a moment to find it.
+	@for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$(BIN)" --ext reload >/dev/null 2>&1 && { echo "extension reloaded"; exit 0; }; sleep 0.5; done; echo "extension NOT reloaded (not connected): run brave --ext reload once Brave is up"
 	@echo "Installed $(PREFIX)/bin/brave. In Claude Code, add \"Bash(brave:*)\" to permissions.allow in ~/.claude/settings.json to skip the prompts."
 	@echo "First time: at brave://extensions turn on Developer mode, Load unpacked: $(CURDIR)/Extension/bridge, then in its Details turn on Allow User Scripts (and Allow in Private for private windows)."
 

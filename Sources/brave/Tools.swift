@@ -932,6 +932,8 @@ final class Tools {
         if let r = o["to"] as? String, let (f, rr) = split(r) {
             guard f == frame else { throw ToolError("drag works within one frame") }
             o["to"] = rr
+        } else if frame != 0, o["to"] is String {
+            throw ToolError("drag works within one frame: --to must be a ref of the same frame (f\(frame)e…) or a CSS selector in it")
         }
         if let fields = o["fields"] as? [String: Any] {
             var out: [String: Any] = [:]
@@ -2192,14 +2194,20 @@ final class Tools {
                 // The click put the caret where it landed; typing appends.
                 if action == "type" { cmds += try Cdp.key("cmd+ArrowDown") }
             }
-            cmds += action == "fill" ? try Cdp.fill(text) : try Cdp.type(text)
+            var typed = action == "fill" ? try Cdp.fill(text) : try Cdp.type(text)
+            if !cmds.isEmpty, !typed.isEmpty { typed[0]["w"] = 120 }
+            cmds += typed
             if a["submit"] != nil { cmds += try Cdp.key("Enter") }
             what = (action == "fill" ? "filled " : "typed into ") + d
         case "key":
             guard let k = a["key"] as? String else { throw ToolError("key required") }
             cmds = []
             if let x, let y, g["fo"] == nil { cmds += Cdp.click(x, y) }
-            cmds += try Cdp.key(k)
+            // A key sent in the same instant as the click that focuses its target can be lost to the
+            // page's own handling of that click (seen: MUI's slider ignored Right, then took it alone).
+            var keys = try Cdp.key(k)
+            if !cmds.isEmpty { keys[0]["w"] = 120 }
+            cmds += keys
             what = "key " + k
         case "scroll":
             cmds = Cdp.wheel(x ?? iw / 2, y ?? ih / 2, dy: (a["dy"] as? NSNumber)?.doubleValue ?? (ih * 0.8).rounded())
@@ -2345,6 +2353,12 @@ final class Tools {
             }
         }
         if viaCdp, action == "scroll" { return try cdpFinish(id, a, result, env) }
+        if action == "scroll", cdpDown() == nil {
+            // A tab that is not showing draws no frames, so its scroll events never fire and a page
+            // that loads more on scroll waits (seen: an infinite list stayed at two items). A moment
+            // of rendering lets them out.
+            try? guardedOp(id) { pos, e in try brave.cdp(pos, e, Cdp.held([["m": "Page.getLayoutMetrics", "w": 250]])) != nil }
+        }
         if ["scroll", "dialog"].contains(action) { return result }
         let twice = ["click", "dblclick", "rclick", "drag", "key", "hover"].contains(action) || a["submit"] != nil
         // The address from before the action, so a pushState route change shows up as one.
@@ -2873,7 +2887,11 @@ final class Tools {
               let out = Capture.recode(jpeg, viewport: CGSize(width: w, height: h), region: nil, maxWidth: maxWidth) else {
             throw ToolError("The screenshot failed.")
         }
-        return [.image(out.data), .text(shotNote(out.width, out.height, k: out.k, region: full ? nil : region))]
+        var note = shotNote(out.width, out.height, k: out.k, region: full ? nil : region)
+        if full, n(size, "height") > 16000 {
+            note += "; top 16000 of \(Int(n(size, "height"))) px (the limit)\n\u{1E}page cut: for the rest, scroll and shot, or `text`"
+        }
+        return [.image(out.data), .text(note)]
     }
 
     /// A capture takes whatever the window shows: if the tab is no longer the one on show, the

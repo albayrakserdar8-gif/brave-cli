@@ -319,7 +319,8 @@ enum PageAgent {
         if(!same)try{f.postMessage({__smcp:'arm',dp:dp==null||dp==='dismiss'||dp==='accept'?dp:'accept'},'*')}catch(e){}}}
     addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
       if(d.__smcp==='arm'&&e.source===parent&&window!==top)arm(d.dp);
-      else if(d.__smcp==='dlg'&&window===top&&typeof d.r==='string'){if(M.dlg.length<50)M.dlg.push(cut(d.r,500));if(M.dp!=null)arm(null)}});
+      else if(d.__smcp==='dlg'&&window===top&&typeof d.r==='string'){if(M.dlg.length<50)M.dlg.push(cut(d.r,500));if(M.dp!=null)arm(null)}
+      else if(d.__smcp==='open'&&window===top&&d.o&&typeof d.o.u==='string'&&M.opens&&M.opens.length<20)M.opens.push({u:cut(d.o.u,2000),b:d.o.b?1:0})});
     ['alert','confirm','prompt'].forEach(function(t){var orig=window[t];window[t]=function(m,d){if(!M.armed)return orig.apply(window,arguments);
       var p=M.dp,acc=t==='alert'||(p!=null&&p!=='dismiss'),v;M.dp=null;
       // The answer was for one dialog: frames that were told it must not keep it for a later one.
@@ -333,8 +334,22 @@ enum PageAgent {
     // dispatched click is no user gesture). act reports blocked ones; the daemon adopts the rest.
     M.opens=[];var wo=window.open;
     if(wo)window.open=function(u){var w=wo.apply(window,arguments);
-      if(M.armed&&M.opens.length<20)try{M.opens.push({u:u?new URL(String(u),location.href).href:'about:blank',b:w?0:1})}catch(e){}return w};
+      // A frame tells the top document too: a click aimed at the frame from the page above (--xy)
+      // is judged there, and the tab it opened must not be left unclaimed.
+      if(M.armed)try{var o={u:u?new URL(String(u),location.href).href:'about:blank',b:w?0:1};if(M.opens.length<20)M.opens.push(o);
+        if(window!==top)top.postMessage({__smcp:'open',o:o},'*')}catch(e){}return w};
     M.popTake=function(){return M.opens.splice(0)};
+    // --background's guard on window.open/focus/print, for the length of one action. It lives here
+    // because a page whose CSP forbids eval (Hacker News, GitHub) cannot be given it as code.
+    M.guard=function(token){var originals=[],timer;
+      function emit(s){document.dispatchEvent(new Event(token+s))}
+      function deny(){emit('blocked');return null}
+      function restore(){clearTimeout(timer);document.removeEventListener(token+'end',restore);
+        for(var i=0;i<originals.length;i++)if(window[originals[i][0]]===deny)window[originals[i][0]]=originals[i][1]}
+      try{var ks=['open','focus','print'];
+        for(var j=0;j<ks.length;j++){originals.push([ks[j],window[ks[j]]]);window[ks[j]]=deny;if(window[ks[j]]!==deny){restore();return 0}}
+        document.addEventListener(token+'end',restore);timer=setTimeout(restore,5000);emit('ready');return 1
+      }catch(e){restore();return 0}};
     // Trusted input makes the page look shown for its length (focus emulation), and Brave slows the
     // timers a handler sets then as soon as it ends: they are kept by the extension too, for 3 s.
     M.hold=function(){M.hu=Date.now()+3000;return 1};
@@ -1000,7 +1015,9 @@ enum PageAgent {
         return blocked}
       document.addEventListener(token+'ready',ready);
       // M.run starts synchronously. Pass only the random token, never command data.
-      try{S.mrun(token,'delete window.__smcpM.slots["'+token+'"];('+guardWindow.toString()+')("'+token+'")')}
+      // main.js installs it; one from before M.guard is given the code, which a strict CSP refuses.
+      try{var g=0;try{g=mcall('guard',[token])}catch(e){}
+        if(!g&&!armed)S.mrun(token,'delete window.__smcpM.slots["'+token+'"];('+guardWindow.toString()+')("'+token+'")')}
       finally{document.removeEventListener(token+'ready',ready)}
       if(!armed)throw new Error('--background could not install page guards (page policy or missing extension); no action sent');
       document.addEventListener(token+'blocked',denied);
@@ -1035,11 +1052,12 @@ enum PageAgent {
       // A wheel the compositor scrolls with may never reach the page as an event; the scroll does.
       if(A==='scroll')ev.push('scroll');
       // --background keeps its promise with real input too: new windows, focus requests and system panels are refused.
-      if(a.background)w.rel=backgroundGuard();
       // Keys the page cancelled, seen once its handlers have run.
       var kc=function(x){if(x.isTrusted&&x.defaultPrevented){if(x.key.length===1&&!x.metaKey&&!x.ctrlKey)w.can++;w.pd=1}};window.addEventListener('keydown',kc);
       w.off=function(){clearTimeout(w.t);window.removeEventListener('keydown',kc);ev.forEach(function(n){window.removeEventListener(n,h,true)});if(S.tw===w)S.tw=null;if(w.rel){var r=w.rel;w.rel=null;return r()}};
       ev.forEach(function(n){window.addEventListener(n,h,true)});w.t=setTimeout(w.off,8000);
+      // Last, with the watcher complete: a guard that cannot be installed ends the action here.
+      if(a.background)try{w.rel=backgroundGuard()}catch(x){w.off();throw x}
       // In a frame: tell the page above which frame this is, so it can say where the frame sits.
       if(a.ftok){g.top=parent===top?1:0;try{parent.postMessage({__smcpF:a.ftok},'*')}catch(x){}}
       if(S.note)g.note=S.note;return g}
@@ -1061,7 +1079,7 @@ enum PageAgent {
       o.s='scroll '+Math.round(scrollY)+'/'+Math.max(0,de.scrollHeight-innerHeight);if(!w)return o;
       // Named as it is now: a button's text often changes when it is pressed.
       if(w.el&&w.el.isConnected)o.d=desc(w.el);
-      var ed=f&&f!==document.body&&(/^(INPUT|TEXTAREA)$/.test(f.tagName)||f.isContentEditable);
+      var ed=f&&(/^(INPUT|TEXTAREA)$/.test(f.tagName)||f.isContentEditable);
       if(ed&&(A==='type'||A==='fill'))o.f=desc(f)+(f.isContentEditable?fval(f):state(f))+(w.can?' ('+w.can+' key'+(w.can>1?'s':'')+' cancelled by the page)':'');
       if(A==='key'){var k=String(a.key||'').split('+').pop()||'+',r=w.pd?' (handled by page)':'',all=false,cmd=/cmd|meta|ctrl/i.test(a.key),
           ki={metaKey:/cmd|meta/i.test(a.key),ctrlKey:/ctrl/i.test(a.key),altKey:/alt|option/i.test(a.key)};
@@ -1085,7 +1103,8 @@ enum PageAgent {
           if(a.text!=null)mcall('policy',[String(a.text)]);
           try{press(t);press(t,{detail:2});mev(t.to,'dblclick',t.x,t.y,{detail:2});return'double-clicked '+desc(t.el)}
           finally{if(a.text!=null)mcall('policy',[null])}
-        case'drag':t=need(a);var dst=a.to_sel?document.querySelector(a.to_sel):get(a.to);if(!dst)throw new Error('no element matches '+a.to_sel);var dr=dst.getBoundingClientRect(),dx=dr.left+dr.width/2,dy=dr.top+dr.height/2,dh=deep(dx,dy),dto=dh&&inside(dst,dh)?dh:dst;
+        case'drag':t=need(a);var dst=a.to_sel?document.querySelector(a.to_sel):get(a.to);if(!dst)throw new Error('no element matches '+a.to_sel);var dr=dst.getBoundingClientRect(),dx=dr.left+dr.width/2,dy=dr.top+dr.height/2,dh=deep(dx,dy),dto=dh&&inside(dst,dh)?dh:dst,
+            dn=desc(t.el),tn=desc(dst); // named as they were: a swap would turn the two around
           // Pointer libraries (sortable lists, sliders) follow the mouse; HTML5 drag and drop needs drag events.
           mev(t.to,'pointerdown',t.x,t.y);mev(t.to,'mousedown',t.x,t.y);
           for(var st=1;st<=5;st++){var mx=t.x+(dx-t.x)*st/5,my=t.y+(dy-t.y)*st/5,mo=deep(mx,my)||dto;mev(mo,'pointermove',mx,my,{buttons:1});mev(mo,'mousemove',mx,my,{buttons:1})}
@@ -1093,7 +1112,7 @@ enum PageAgent {
           if(src){var dt=new DataTransfer(),de=function(el,ty,x,y){var ev=new DragEvent(ty,{bubbles:true,cancelable:true,composed:true,clientX:x,clientY:y,dataTransfer:dt});return el.dispatchEvent(ev)};
             de(src,'dragstart',t.x,t.y);de(dto,'dragenter',dx,dy);de(dto,'dragover',dx,dy);de(dto,'drop',dx,dy);de(src,'dragend',dx,dy)}
           mev(dto,'pointerup',dx,dy);mev(dto,'mouseup',dx,dy);
-          return'dragged '+desc(t.el)+' to '+desc(dst)+(src?'':' (pointer events only: no draggable element)');
+          return'dragged '+dn+' to '+tn+(src?'':' (pointer events only: no draggable element)');
         case'rclick':t=need(a);['pointerdown','mousedown','pointerup','mouseup','contextmenu'].forEach(function(e){mev(t.to,e,t.x,t.y,{button:2,buttons:/down/.test(e)?2:0})});return'right-clicked '+desc(t.el);
         case'hover':t=need(a);['pointerover','mouseover','pointerenter','mouseenter','pointermove','mousemove'].forEach(function(e){mev(t.to,e,t.x,t.y)});
           var h=hov(t.to);return'hovered '+desc(t.el)+(h.n?' ('+h.n+' :hover rules':' (no :hover styles found')+(h.bad?'; '+h.bad+' stylesheets from other sites unreadable, --os if nothing shows)':')');

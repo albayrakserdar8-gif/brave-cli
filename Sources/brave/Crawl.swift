@@ -14,7 +14,8 @@ enum Crawl {
         var all=[].filter.call(d.querySelectorAll('a[href]'),ok),a=null;
         if(q){a=all.find(function(e){return nm(e)===q})||all.find(function(e){return nm(e).indexOf(q)===0})||all.find(function(e){return nm(e).indexOf(q)>=0})}
         else{a=d.querySelector('a[rel~=next][href],link[rel~=next][href]');
-          if(!a)a=all.find(function(e){return/^(next|next page|sonraki|sonraki sayfa|ileri|weiter|suivant|siguiente|›|»|>)$/.test(nm(e))})}
+          // "Next →" and "« Sonraki" count too: arrows around the word are dropped.
+          if(!a)a=all.find(function(e){var n=nm(e);return/^(›|»|>|→)$/.test(n)||/^(next|next page|sonraki|sonraki sayfa|ileri|weiter|suivant|siguiente)$/.test(n.replace(/^[\\s←‹«<]+|[\\s→›»>]+$/g,''))})}
         return a?(a.href||''):''
         """
     }
