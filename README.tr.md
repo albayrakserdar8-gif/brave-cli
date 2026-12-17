@@ -1,6 +1,6 @@
 # brave-cli
 
-[![Kurulum: make install](https://img.shields.io/badge/kurulum-make%20install-fb542b?logo=brave&logoColor=white)](#kurulum)
+[![Kurulum: make install](https://img.shields.io/badge/kurulum-make%20install-fb542b?logo=brave&logoColor=white)](#kurulum) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#kurulum) [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE)
 
 [English](README.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 

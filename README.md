@@ -1,6 +1,6 @@
 # brave-cli
 
-[![Install: make install](https://img.shields.io/badge/install-make%20install-fb542b?logo=brave&logoColor=white)](#install)
+[![Install: make install](https://img.shields.io/badge/install-make%20install-fb542b?logo=brave&logoColor=white)](#install) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#install) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Türkçe](README.tr.md) · [GitHub](https://github.com/albayrakserdar8-gif/brave-cli)
 
